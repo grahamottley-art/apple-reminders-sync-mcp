@@ -36,7 +36,18 @@ Most Apple Reminders MCP servers let Claude add, list and delete reminders. This
 
 If the extension shows "Unable to connect", open **Settings > Extensions** in Claude Desktop and turn on **Use built-in Node.js**.
 
-### Claude Code
+### Claude Code and Cowork (plugin)
+
+This repository is also a Claude plugin named **Reminders Sync**. In Claude Code:
+
+```bash
+claude plugin marketplace add grahamottley-art/apple-reminders-sync-mcp
+claude plugin install reminders-sync@apple-reminders-sync
+```
+
+The plugin asks the same three setup questions. Its local server runs in Claude Code and in Cowork sessions on your Mac; for regular Claude chat, use the one-click installer above.
+
+### Claude Code (manual)
 
 ```bash
 git clone https://github.com/grahamottley-art/apple-reminders-sync-mcp.git
@@ -109,9 +120,15 @@ To have Claude's tasks appear in **Today** anyway, give them an alert time (Clau
 - A reminder with the same title made that day is linked instead of duplicated.
 - The background timer runs only while Claude Desktop is open and your Mac is awake. Nothing is lost when it isn't: the next sync catches up.
 
-## Privacy
+## Privacy Policy
 
-Everything stays on your Mac. The extension talks to the Reminders app through macOS automation (`osascript`). It has no server, sends no analytics and needs no account. Claude only sees what its tools return when you ask. The checklist is stored at `~/Library/Application Support/apple-reminders-sync/checklist.json`.
+- **Data collection:** everything runs on your Mac. The extension reads and writes the Reminders app through macOS automation (`osascript`) only when Claude calls a tool or the background sync runs. No server, account, analytics or telemetry.
+- **Usage and storage:** reminder details go to Claude only as tool results. The checklist and sync state are stored at `~/Library/Application Support/apple-reminders-sync/checklist.json`. Synced reminders carry a small tag in their notes.
+- **Third-party sharing:** none. Reminders sync between your devices through iCloud as usual.
+- **Data retention:** the checklist file holds the current day (plus carried-over items). Delete it or uninstall to remove it.
+- **Contact:** [open an issue](https://github.com/grahamottley-art/apple-reminders-sync-mcp/issues).
+
+Full policy: [grahamottley-art.github.io/apple-reminders-sync-mcp/privacy.html](https://grahamottley-art.github.io/apple-reminders-sync-mcp/privacy.html)
 
 ## Troubleshooting
 

@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Privacy Policy · Apple Reminders Sync for Claude</title>
+<meta name="description" content="Privacy policy for Apple Reminders Sync, a local Claude extension and plugin for macOS.">
+<link rel="icon" type="image/png" href="icon.png">
+<style>body{font:17px/1.6 system-ui,-apple-system,sans-serif;max-width:760px;margin:40px auto;padding:0 20px;color:#1d2523}h1,h2{color:#1f4d4a}</style>
+</head><body>
+<h1>Privacy Policy</h1>
+<p><b>Apple Reminders Sync</b> (the Claude Desktop extension and the "Reminders Sync" plugin). Effective December 3, 2026.</p>
+<h2>Data collection</h2>
+<p>The software runs entirely on your Mac. It reads and writes reminders in the Reminders app through macOS automation (<code>osascript</code>) only when Claude calls one of its tools or when its background sync runs. The author collects nothing: there is no server, account, analytics, telemetry or tracking.</p>
+<h2>Usage and storage</h2>
+<p>Reminder titles, notes, dates and completion status are passed to Claude only as the results of the tools Claude calls, and Claude handles them under your agreement with Anthropic. The daily checklist and its sync state are stored on your Mac at <code>~/Library/Application Support/apple-reminders-sync/checklist.json</code>. Synced reminders carry a short tag in their notes, such as <code>[checklist-sync 2027-01-15 c3]</code>, to link them to checklist items.</p>
+<h2>Third-party sharing</h2>
+<p>The software sends no data to the author or to any third party. Your reminders sync between your devices through Apple's iCloud as they normally do.</p>
+<h2>Data retention</h2>
+<p>The checklist file keeps the current day's checklist; unfinished items carry over if you choose. Delete the file, or uninstall the extension or plugin, to remove it. Reminders stay in the Reminders app until you delete them there.</p>
+<h2>Contact</h2>
+<p>Questions or requests: open an issue at <a href="https://github.com/grahamottley-art/apple-reminders-sync-mcp/issues">github.com/grahamottley-art/apple-reminders-sync-mcp/issues</a>.</p>
+<p><a href="./">Back to Apple Reminders Sync</a></p>
+</body></html>

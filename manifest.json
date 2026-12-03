@@ -2,21 +2,29 @@
   "manifest_version": "0.2",
   "name": "apple-reminders-sync",
   "display_name": "Apple Reminders Sync",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "description": "Two-way sync between Claude and Apple Reminders on your Mac. Tick a task on your iPhone and Claude sees it; Claude adds a task and your phone reminds you.",
   "long_description": "Apple Reminders Sync connects Claude to the Reminders app on your Mac and keeps a daily checklist in sync with a Reminders list in both directions. Ticks made on iPhone, iPad, Apple Watch or Mac flow back to Claude, and items Claude adds show up as reminders with alerts. It syncs in the background as often as every minute while Claude is open, carries unfinished items to the next day, and refuses smart lists such as Today, the most common reason Reminders automations silently fail. Everything runs locally through macOS automation: no account, no cloud service, no API keys, and no dependencies to install.",
-  "author": { "name": "Graham Ottley", "url": "https://github.com/grahamottley-art" },
+  "author": {
+    "name": "Graham Ottley",
+    "url": "https://github.com/grahamottley-art"
+  },
   "homepage": "https://grahamottley-art.github.io/apple-reminders-sync-mcp/",
   "documentation": "https://github.com/grahamottley-art/apple-reminders-sync-mcp#readme",
   "support": "https://github.com/grahamottley-art/apple-reminders-sync-mcp/issues",
-  "repository": { "type": "git", "url": "https://github.com/grahamottley-art/apple-reminders-sync-mcp.git" },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/grahamottley-art/apple-reminders-sync-mcp.git"
+  },
   "icon": "icon.png",
   "server": {
     "type": "node",
     "entry_point": "server/index.js",
     "mcp_config": {
       "command": "node",
-      "args": ["${__dirname}/server/index.js"],
+      "args": [
+        "${__dirname}/server/index.js"
+      ],
       "env": {
         "DEFAULT_LIST": "${user_config.list_name}",
         "SYNC_INTERVAL_MINUTES": "${user_config.sync_interval_minutes}",
@@ -25,20 +33,62 @@
     }
   },
   "tools": [
-    { "name": "checklist_get", "description": "Show today's checklist, synced with Reminders first" },
-    { "name": "checklist_add", "description": "Add items to today's checklist (they become reminders)" },
-    { "name": "checklist_set_done", "description": "Tick or untick a checklist item" },
-    { "name": "checklist_remove", "description": "Take an item off today's checklist" },
-    { "name": "list_reminder_lists", "description": "List your Reminders lists" },
-    { "name": "get_reminders", "description": "Read reminders from a list" },
-    { "name": "search_reminders", "description": "Find reminders by title in any list" },
-    { "name": "create_reminder_list", "description": "Create a Reminders list" },
-    { "name": "add_reminder", "description": "Add a reminder with an optional alert and due date" },
-    { "name": "set_reminder_completed", "description": "Tick or untick a reminder" },
-    { "name": "update_reminder", "description": "Edit a reminder" },
-    { "name": "delete_reminder", "description": "Delete a reminder" },
-    { "name": "sync_checklist", "description": "Two-way sync of any checklist you keep elsewhere with a Reminders list" },
-    { "name": "sync_daily_todo", "description": "Older name for sync_checklist" }
+    {
+      "name": "checklist_get",
+      "description": "Show today's checklist, synced with Reminders first"
+    },
+    {
+      "name": "checklist_add",
+      "description": "Add items to today's checklist (they become reminders)"
+    },
+    {
+      "name": "checklist_set_done",
+      "description": "Tick or untick a checklist item"
+    },
+    {
+      "name": "checklist_remove",
+      "description": "Take an item off today's checklist"
+    },
+    {
+      "name": "list_reminder_lists",
+      "description": "List your Reminders lists"
+    },
+    {
+      "name": "get_reminders",
+      "description": "Read reminders from a list"
+    },
+    {
+      "name": "search_reminders",
+      "description": "Find reminders by title in any list"
+    },
+    {
+      "name": "create_reminder_list",
+      "description": "Create a Reminders list"
+    },
+    {
+      "name": "add_reminder",
+      "description": "Add a reminder with an optional alert and due date"
+    },
+    {
+      "name": "set_reminder_completed",
+      "description": "Tick or untick a reminder"
+    },
+    {
+      "name": "update_reminder",
+      "description": "Edit a reminder"
+    },
+    {
+      "name": "delete_reminder",
+      "description": "Delete a reminder"
+    },
+    {
+      "name": "sync_checklist",
+      "description": "Two-way sync of any checklist you keep elsewhere with a Reminders list"
+    },
+    {
+      "name": "sync_daily_todo",
+      "description": "Older name for sync_checklist"
+    }
   ],
   "user_config": {
     "list_name": {
@@ -65,8 +115,30 @@
       "required": false
     }
   },
-  "compatibility": { "platforms": ["darwin"], "runtimes": { "node": ">=18.0.0" } },
-  "keywords": ["apple reminders", "reminders", "macos", "iphone", "todo", "to-do list", "checklist", "sync", "two-way sync", "productivity", "mcp", "claude"],
+  "compatibility": {
+    "platforms": [
+      "darwin"
+    ],
+    "runtimes": {
+      "node": ">=18.0.0"
+    }
+  },
+  "keywords": [
+    "apple reminders",
+    "reminders",
+    "macos",
+    "iphone",
+    "todo",
+    "to-do list",
+    "checklist",
+    "sync",
+    "two-way sync",
+    "productivity",
+    "mcp",
+    "claude"
+  ],
   "license": "MIT",
-  "privacy_policies": []
+  "privacy_policies": [
+    "https://grahamottley-art.github.io/apple-reminders-sync-mcp/privacy.html"
+  ]
 }

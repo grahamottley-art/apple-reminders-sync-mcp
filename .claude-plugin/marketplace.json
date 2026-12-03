@@ -1,0 +1,14 @@
+{
+  "name": "apple-reminders-sync",
+  "description": "Apple Reminders Sync: two-way sync between Claude and Apple Reminders on macOS.",
+  "owner": {
+    "name": "Graham Ottley"
+  },
+  "plugins": [
+    {
+      "name": "reminders-sync",
+      "source": "./",
+      "description": "Two-way sync between Claude and Apple Reminders on your Mac."
+    }
+  ]
+}

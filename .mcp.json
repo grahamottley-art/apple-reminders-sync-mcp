@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "reminders": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/server/index.js"],
+      "env": {
+        "DEFAULT_LIST": "${user_config.list_name}",
+        "SYNC_INTERVAL_MINUTES": "${user_config.sync_interval_minutes}",
+        "CARRY_OVER_UNDONE": "${user_config.carry_over_undone}"
+      }
+    }
+  }
+}

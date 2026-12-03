@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0
+- Also packaged as a Claude plugin ("Reminders Sync") for Claude Code and Cowork, with a skill that guides Claude.
+- Published privacy policy.
+
 ## 1.1.2
 - Fix: search_reminders reads each list the same way get_reminders does, so it works on every Mac.
 - Errors from the Reminders app now say what went wrong instead of "Command failed".
