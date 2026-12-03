@@ -1,0 +1,15 @@
+# Changelog
+
+## 1.1.0
+- Built-in daily checklist (`checklist_get`, `checklist_add`, `checklist_set_done`, `checklist_remove`) synced in the background.
+- Choose the sync interval at install (default every minute; 0 turns it off).
+- Unfinished items carry over to the next day (optional).
+- Smart lists such as "Today" are refused with a clear explanation; the target list is created if missing.
+- New tools: `search_reminders`, `create_reminder_list`, `delete_reminder`; due dates in `update_reminder`.
+- `sync_daily_todo` renamed `sync_checklist` (old name still works); reminders tagged by 1.0 still match.
+
+## 1.0.1
+- Fix: the server now answers when Claude Desktop launches it through its wrapper.
+
+## 1.0.0
+- First release: read, add, tick and edit reminders; two-way checklist sync.

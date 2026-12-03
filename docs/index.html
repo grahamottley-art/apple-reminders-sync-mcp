@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Apple Reminders Sync for Claude: two-way MCP sync for Mac and iPhone</title>
+<meta name="description" content="Free, open-source Claude Desktop extension and MCP server that keeps a Claude to-do list and Apple Reminders in sync both ways. One-click install, background sync every minute, no account or API keys.">
+<meta name="keywords" content="Apple Reminders MCP, Claude Apple Reminders, Claude Desktop extension, MCP server macOS, sync Claude with Reminders, iPhone reminders AI, mcpb">
+<link rel="canonical" href="https://GITHUB_USER.github.io/apple-reminders-sync-mcp/">
+<link rel="icon" type="image/png" href="icon.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Apple Reminders Sync for Claude">
+<meta property="og:description" content="Tick a task on your iPhone and Claude sees it. Ask Claude to add a task and your phone reminds you. Two-way, one-click, free.">
+<meta property="og:image" content="https://GITHUB_USER.github.io/apple-reminders-sync-mcp/icon.png">
+<meta property="og:url" content="https://GITHUB_USER.github.io/apple-reminders-sync-mcp/">
+<meta name="twitter:card" content="summary">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@graph":[
+ {"@type":"SoftwareApplication","name":"Apple Reminders Sync for Claude","applicationCategory":"ProductivityApplication","operatingSystem":"macOS",
+  "description":"Two-way sync between Claude and Apple Reminders: an MCP server and one-click Claude Desktop extension with background sync and smart-list protection.",
+  "softwareVersion":"1.1.0","license":"https://opensource.org/licenses/MIT","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},
+  "author":{"@type":"Person","name":"Graham Ottley"},
+  "downloadUrl":"https://github.com/GITHUB_USER/apple-reminders-sync-mcp/releases/latest",
+  "codeRepository":"https://github.com/GITHUB_USER/apple-reminders-sync-mcp"},
+ {"@type":"FAQPage","mainEntity":[
+  {"@type":"Question","name":"Can Claude add reminders to my iPhone?","acceptedAnswer":{"@type":"Answer","text":"Yes. Apple Reminders Sync writes to the Reminders app on your Mac and iCloud carries the reminders to your iPhone, iPad and Apple Watch."}},
+  {"@type":"Question","name":"Why can't Claude add reminders to the Today list?","acceptedAnswer":{"@type":"Answer","text":"Today, Scheduled, All, Flagged, Completed and Assigned to Me are smart lists, which no app can add to. Use a regular list and give tasks an alert time so they appear in Today automatically."}},
+  {"@type":"Question","name":"How often does it sync?","acceptedAnswer":{"@type":"Answer","text":"You choose at install. The default is every minute while Claude Desktop is open and your Mac is awake; 0 syncs only when Claude reads or changes the checklist."}},
+  {"@type":"Question","name":"Does it send my reminders anywhere?","acceptedAnswer":{"@type":"Answer","text":"No. It runs locally through macOS automation with no server, account, API key or analytics."}}]}
+]}
+</script>
+<style>
+:root{--g:#1f4d4a;--g2:#143533;--c:#d9822b;--p:#f6efe2;--ink:#1d2523;--mut:#55605d}
+*{box-sizing:border-box}body{margin:0;font:17px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:#fbf8f2}
+a{color:var(--g)}main{max-width:880px;margin:0 auto;padding:0 20px 64px}
+header{background:linear-gradient(180deg,var(--g),var(--g2));color:var(--p);padding:56px 20px 64px;text-align:center}
+header img{width:112px;height:112px}h1{font-size:clamp(30px,5vw,46px);line-height:1.1;margin:18px 0 10px}
+.lead{font-size:20px;max-width:640px;margin:0 auto 26px;opacity:.92}
+.btn{display:inline-block;background:var(--c);color:#fff;text-decoration:none;font-weight:700;padding:14px 26px;border-radius:12px;margin:6px}
+.btn.alt{background:transparent;border:2px solid var(--p);color:var(--p)}
+h2{font-size:26px;margin:48px 0 12px;color:var(--g)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.card{background:#fff;border:1px solid #e6dccb;border-radius:14px;padding:18px}
+.card b{display:block;color:var(--g);margin-bottom:4px}
+table{width:100%;border-collapse:collapse;background:#fff;border-radius:12px;overflow:hidden}
+td,th{padding:10px 12px;border-bottom:1px solid #eee4d3;text-align:left;font-size:15px}th{background:var(--p)}
+ol li{margin:6px 0}code{background:var(--p);padding:2px 6px;border-radius:6px}
+.note{background:var(--p);border-left:5px solid var(--c);padding:14px 18px;border-radius:8px}
+footer{color:var(--mut);font-size:14px;text-align:center;padding:24px}
+</style>
+</head>
+<body>
+<header>
+  <img src="icon.png" alt="Apple Reminders Sync icon">
+  <h1>Apple Reminders Sync for Claude</h1>
+  <p class="lead">Two-way sync between Claude and Apple Reminders. Tick a task on your iPhone and Claude sees it. Ask Claude to add a task and your phone reminds you.</p>
+  <a class="btn" href="https://github.com/GITHUB_USER/apple-reminders-sync-mcp/releases/latest">Download for Mac (free)</a>
+  <a class="btn alt" href="https://github.com/GITHUB_USER/apple-reminders-sync-mcp">View on GitHub</a>
+</header>
+<main>
+  <h2>What it does</h2>
+  <div class="grid">
+    <div class="card"><b>Syncs both ways</b>Ticks on your iPhone, iPad, Watch or Mac flow to Claude, and Claude's changes flow back.</div>
+    <div class="card"><b>As often as every minute</b>You pick the interval at install. Set it to 0 to sync only when Claude looks.</div>
+    <div class="card"><b>One-click install</b>A Claude Desktop extension: double-click, answer three questions, done. No JSON files.</div>
+    <div class="card"><b>Private and local</b>No account, no API keys, no cloud service, no dependencies. It runs on your Mac.</div>
+  </div>
+
+  <h2>Install in a minute</h2>
+  <ol>
+    <li>Download <code>apple-reminders-sync.mcpb</code> from the <a href="https://github.com/GITHUB_USER/apple-reminders-sync-mcp/releases/latest">latest release</a>.</li>
+    <li>Double-click it to open Claude Desktop's install screen.</li>
+    <li>Name the Reminders list to use (default <b>Claude</b>), pick how often to sync, and click Install.</li>
+    <li>When macOS asks whether Claude can control Reminders, click OK.</li>
+  </ol>
+  <p class="note"><b>Don't pick "Today".</b> Today, Scheduled, All, Flagged, Completed and Assigned to Me are smart lists, and no app can add to them. Use a regular list; tasks with an alert time for today still show up in Today automatically.</p>
+
+  <h2>Things to ask Claude</h2>
+  <div class="grid">
+    <div class="card">"What's on my checklist today?"</div>
+    <div class="card">"Add 'call the plumber at 2pm' to my checklist."</div>
+    <div class="card">"What did I tick off on my phone this morning?"</div>
+    <div class="card">"Make a Groceries list with milk, eggs and coffee."</div>
+  </div>
+
+  <h2>How it compares</h2>
+  <table>
+    <tr><th></th><th>Typical Reminders MCP</th><th>Apple Reminders Sync</th></tr>
+    <tr><td>Add, read, search, edit, delete</td><td>Yes</td><td>Yes</td></tr>
+    <tr><td>Two-way checklist sync</td><td>No</td><td><b>Yes</b></td></tr>
+    <tr><td>Background sync interval</td><td>No</td><td><b>You choose</b></td></tr>
+    <tr><td>Install</td><td>Edit JSON config</td><td><b>Double-click</b></td></tr>
+    <tr><td>Smart-list protection</td><td>No</td><td><b>Yes</b></td></tr>
+  </table>
+
+  <h2>Questions</h2>
+  <p><b>Does it work with my iPhone?</b> Yes, through iCloud. The Mac does the syncing; your phone just uses Reminders as usual.</p>
+  <p><b>Does my Mac need to be on?</b> For syncing, yes, with Claude Desktop open. Missed syncs catch up on the next run.</p>
+  <p><b>Other apps?</b> It's a standard MCP server, so it also works in Claude Code, Cursor and other MCP clients. <a href="https://github.com/GITHUB_USER/apple-reminders-sync-mcp#install">Setup steps</a>.</p>
+  <p><b>Windows?</b> No. Reminders automation exists only on macOS.</p>
+</main>
+<footer>Free and open source (MIT) by Graham Ottley. Not affiliated with Apple or Anthropic. Apple and Reminders are trademarks of Apple Inc.; Claude is a trademark of Anthropic.</footer>
+</body>
+</html>

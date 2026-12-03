@@ -1,0 +1,367 @@
+#!/usr/bin/env node
+// Apple Reminders Sync: a local MCP server for Claude and other MCP clients (stdio, zero dependencies).
+// Talks to the macOS Reminders app through osascript (JavaScript for Automation).
+// Set REMINDERS_FAKE_FILE=/path/to/db.json to run without a Mac (used by the tests).
+'use strict';
+const { execFile } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+const readline = require('readline');
+
+const VERSION = '1.1.0';
+const SMART_LISTS = ['today', 'scheduled', 'all', 'flagged', 'completed', 'assigned to me'];
+const cfg = (v) => String(v || '').trim().replace(/^\$\{.*\}$/, '');
+const DEFAULT_LIST = cfg(process.env.DEFAULT_LIST) || 'Claude';
+const AUTO_CREATE = cfg(process.env.AUTO_CREATE_LIST) !== 'false';
+// Background sync of the built-in checklist: minutes between runs. Default 1 (as often as is practical); 0 turns it off.
+const SYNC_MINUTES = (() => { const v = cfg(process.env.SYNC_INTERVAL_MINUTES); if (v === '') return 1; const n = Number(v); return isFinite(n) && n >= 0 ? n : 1; })();
+const CARRY_OVER = cfg(process.env.CARRY_OVER_UNDONE) !== 'false';
+const STATE_DIR = cfg(process.env.STATE_DIR) || path.join(require('os').homedir(), 'Library', 'Application Support', 'apple-reminders-sync');
+const STATE_FILE = path.join(STATE_DIR, 'checklist.json');
+const JXA_FILE = path.join(__dirname, 'jxa.js');
+const FAKE = process.env.REMINDERS_FAKE_FILE;
+
+// ---------- backend ----------
+function realCall(req) {
+  return new Promise((resolve, reject) => {
+    execFile('/usr/bin/osascript', ['-l', 'JavaScript', JXA_FILE, JSON.stringify(req)],
+      { timeout: 90000, maxBuffer: 20 * 1024 * 1024 }, (err, stdout, stderr) => {
+        if (err) {
+          const msg = String(stderr || err.message || err);
+          if (/-1743|not allowed|Not authorized/i.test(msg)) {
+            return reject(new Error('macOS blocked access to Reminders. Open System Settings > Privacy & Security > Automation (and > Reminders), allow Claude to control Reminders, then try again.'));
+          }
+          return reject(new Error(msg.trim().slice(0, 500)));
+        }
+        try { resolve(JSON.parse(stdout)); } catch (e) { reject(new Error('Unexpected reply from Reminders: ' + stdout.slice(0, 200))); }
+      });
+  });
+}
+
+function fakeCall(req) {
+  const db = fs.existsSync(FAKE) ? JSON.parse(fs.readFileSync(FAKE, 'utf8')) : { lists: { Claude: [] }, seq: 0 };
+  const now = req.now || new Date().toISOString();
+  const save = () => fs.writeFileSync(FAKE, JSON.stringify(db, null, 2));
+  const list = (n) => { if (!db.lists[n]) throw new Error('No Reminders list named "' + n + '"'); return db.lists[n]; };
+  const find = (id) => { for (const k in db.lists) { const i = db.lists[k].findIndex(x => x.id === id); if (i >= 0) return [k, i]; } throw new Error('No reminder ' + id); };
+  switch (req.op) {
+    case 'lists': return Object.keys(db.lists).map(n => ({ name: n, open: db.lists[n].filter(r => !r.completed).length }));
+    case 'ensure': { if (db.lists[req.list]) return { list: req.list, created: false }; db.lists[req.list] = []; save(); return { list: req.list, created: true }; }
+    case 'read': return list(req.list);
+    case 'search': {
+      const out = [];
+      for (const k in db.lists) for (const r of db.lists[k]) {
+        if (!r.name.toLowerCase().includes(String(req.query).toLowerCase())) continue;
+        if (req.completed !== undefined && r.completed !== !!req.completed) continue;
+        out.push({ ...r, list: k });
+      }
+      return out.slice(0, req.limit || 50);
+    }
+    case 'add': {
+      const r = { id: 'x-apple-reminder://FAKE-' + (++db.seq), name: req.title, body: req.notes || '', completed: !!req.completed,
+        creationDate: now, modificationDate: now, completionDate: req.completed ? now : null, remindMeDate: req.remindAt || null, dueDate: req.dueDate || null };
+      list(req.list).push(r); save(); return { id: r.id };
+    }
+    case 'update': {
+      const [k, i] = find(req.id); const r = db.lists[k][i];
+      if ('title' in req) r.name = req.title;
+      if ('notes' in req) r.body = req.notes || '';
+      if ('remindAt' in req) r.remindMeDate = req.remindAt || null;
+      if ('dueDate' in req) r.dueDate = req.dueDate || null;
+      if ('completed' in req) { r.completed = !!req.completed; r.completionDate = r.completed ? now : null; }
+      r.modificationDate = now; save(); return { id: r.id, name: r.name, completed: r.completed };
+    }
+    case 'delete': { const [k, i] = find(req.id); const [r] = db.lists[k].splice(i, 1); save(); return { id: r.id, name: r.name, deleted: true }; }
+  }
+  throw new Error('Unknown op ' + req.op);
+}
+
+const call = (req) => FAKE ? Promise.resolve().then(() => fakeCall(req)) : realCall(req);
+
+// ---------- helpers ----------
+// Each synced reminder carries a small marker in its notes so it can be matched to its checklist item.
+// "daily-todo" is the marker used by v1.0; it is still recognised.
+const MARK_RE = /\[(?:checklist-sync|daily-todo) (\d{4}-\d{2}-\d{2}) ([A-Za-z0-9_-]+)\]/;
+const marker = (day, key) => `[checklist-sync ${day} ${key}]`;
+const norm = (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
+function localDay(v) {
+  if (!v) return null;
+  const d = new Date(v); if (isNaN(d)) return null;
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+function withMarker(body, day, key) {
+  const clean = String(body || '').replace(MARK_RE, '').trim();
+  return (clean ? clean + '\n' : '') + marker(day, key);
+}
+function slim(r) {
+  return { id: r.id, title: r.name, list: r.list, notes: String(r.body || '').replace(MARK_RE, '').trim() || undefined, completed: r.completed,
+    remind_at: r.remindMeDate || undefined, due: r.dueDate || undefined, completed_at: r.completionDate || undefined, created_at: r.creationDate };
+}
+function checkList(name) {
+  if (SMART_LISTS.includes(norm(name))) {
+    throw new Error(`"${name}" is a Reminders smart list, which apps cannot write to. Use a regular list instead, for example "${DEFAULT_LIST === name ? 'Claude' : DEFAULT_LIST}".`);
+  }
+  return name;
+}
+async function useList(name, create) {
+  const n = checkList(name || DEFAULT_LIST);
+  if (create && AUTO_CREATE) await call({ op: 'ensure', list: n });
+  return n;
+}
+
+// ---------- the two-way sync ----------
+// items: a checklist [{key,text,done,alert?,reminder_id?}]; last_synced: {key:{done}} returned by the previous run.
+// Per item: whichever side changed since the last sync wins; with no history, a tick on either side wins.
+async function syncChecklist(a) {
+  const day = a.day;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day || '')) throw new Error('day must be YYYY-MM-DD');
+  const listName = await useList(a.list, true);
+  const items = Array.isArray(a.items) ? a.items.map(x => ({ ...x })) : [];
+  const last = a.last_synced || {};
+  const create = a.create_missing !== false;
+  const doImport = a.import_new !== false;
+  const actions = [];
+  const today = localDay(new Date());
+
+  const rems = await call({ op: 'read', list: listName });
+  const used = new Set();
+  const byMark = new Map();
+  for (const r of rems) { const m = MARK_RE.exec(r.body || ''); if (m && m[1] === day) byMark.set(m[2], r); }
+
+  for (const it of items) {
+    if (!it.key || !it.text) continue;
+    let r = byMark.get(it.key);
+    if (!r && it.reminder_id) r = rems.find(x => x.id === it.reminder_id);
+    if (!r) {
+      // adopt an unmarked reminder with the same title made that day, instead of creating a duplicate
+      r = rems.find(x => !used.has(x.id) && !MARK_RE.test(x.body || '') && norm(x.name) === norm(it.text) && localDay(x.creationDate) === day);
+      if (r) { await call({ op: 'update', id: r.id, notes: withMarker(r.body, day, it.key) }); actions.push(`linked existing reminder "${it.text}"`); }
+    }
+    if (!r) {
+      if (!create) continue;
+      let remindAt = null;
+      if (it.alert && /^\d{2}:\d{2}$/.test(it.alert)) {
+        const t = new Date(`${day}T${it.alert}:00`);
+        if (t > new Date()) remindAt = `${day}T${it.alert}:00`;
+      }
+      const res = await call({ op: 'add', list: listName, title: it.text, notes: marker(day, it.key), remindAt, completed: !!it.done });
+      it.reminder_id = res.id; used.add(res.id);
+      actions.push(`created reminder "${it.text}"${remindAt ? ' with alert ' + it.alert : ''}${it.done ? ' (already done)' : ''}`);
+      continue;
+    }
+    used.add(r.id); it.reminder_id = r.id;
+    const p = !!it.done, q = !!r.completed;
+    if (p === q) continue;
+    const prev = last[it.key] && typeof last[it.key].done === 'boolean' ? last[it.key].done : undefined;
+    let winner;
+    if (prev === undefined) winner = true;          // first sync: a tick anywhere counts
+    else if (p !== prev) winner = p;                // checklist side changed
+    else winner = q;                                // Reminders side changed
+    if (winner !== q) { await call({ op: 'update', id: r.id, completed: winner }); actions.push(`${winner ? 'ticked' : 'unticked'} "${it.text}" in Reminders`); }
+    if (winner !== p) { it.done = winner; actions.push(`${winner ? 'ticked' : 'unticked'} "${it.text}" on the checklist`); }
+  }
+
+  if (doImport) {
+    for (const r of rems) {
+      if (used.has(r.id) || MARK_RE.test(r.body || '')) continue;
+      if (localDay(r.creationDate) !== day) continue;   // only reminders added to the list that day
+      if (items.some(x => norm(x.text) === norm(r.name))) continue;
+      const key = 'r' + String(r.id).replace(/[^A-Za-z0-9]/g, '').slice(-10);
+      await call({ op: 'update', id: r.id, notes: withMarker(r.body, day, key) });
+      items.push({ key, text: r.name, done: !!r.completed, source: 'reminders', reminder_id: r.id });
+      actions.push(`added "${r.name}" from Reminders to the checklist`);
+    }
+  }
+
+  const lastOut = {};
+  for (const it of items) if (it.key) lastOut[it.key] = { done: !!it.done };
+  return { day, list: listName, items, last_synced: lastOut, synced_at: new Date().toISOString(),
+    note: day !== today ? `${day} is not today (${today}) on this Mac.` : undefined,
+    actions, summary: actions.length ? `${actions.length} change(s)` : 'Already in sync' };
+}
+
+// ---------- built-in checklist (kept on this Mac, synced in the background) ----------
+function loadState() {
+  try { return JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')); } catch (e) { return { day: null, items: [], last_synced: {}, seq: 0 }; }
+}
+function saveState(s) {
+  fs.mkdirSync(STATE_DIR, { recursive: true });
+  const tmp = STATE_FILE + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(s, null, 2));
+  fs.renameSync(tmp, STATE_FILE);
+}
+// Move to today: undone items carry over (unless turned off), done ones drop off.
+function rollDay(s) {
+  const today = localDay(new Date());
+  if (s.day === today) return s;
+  const keep = s.day && CARRY_OVER ? s.items.filter(i => !i.done).map(i => ({ ...i, carried_from: i.carried_from || s.day })) : [];
+  return { day: today, items: keep, last_synced: {}, seq: s.seq || 0, previous_day: s.day || undefined };
+}
+let syncing = null;
+async function syncLocal() {
+  if (syncing) return syncing;                       // never run two syncs at once
+  syncing = (async () => {
+    const s = rollDay(loadState());
+    const res = await syncChecklist({ day: s.day, list: DEFAULT_LIST, items: s.items, last_synced: s.last_synced });
+    const next = { ...s, items: res.items, last_synced: res.last_synced, synced_at: res.synced_at, last_actions: res.actions };
+    saveState(next);
+    return { ...res, carried_over: s.items.filter(i => i.carried_from).length || undefined };
+  })();
+  try { return await syncing; } finally { syncing = null; }
+}
+function newKey(s) { s.seq = (s.seq || 0) + 1; return 'c' + s.seq; }
+async function editLocal(fn) {
+  if (syncing) { try { await syncing; } catch (e) { /* the edit still goes ahead */ } }
+  const s = rollDay(loadState());
+  fn(s);
+  saveState(s);
+  try { return await syncLocal(); }
+  catch (e) { return { day: s.day, items: s.items, warning: 'Saved, but could not reach Reminders yet: ' + (e.message || e) }; }
+}
+const view = (r) => ({ day: r.day, list: DEFAULT_LIST, items: (r.items || []).map(i => ({ key: i.key, text: i.text, done: !!i.done, alert: i.alert, carried_from: i.carried_from, from_reminders: i.source === 'reminders' || undefined })),
+  actions: r.actions && r.actions.length ? r.actions : undefined, warning: r.warning, background_sync: SYNC_MINUTES > 0 ? `every ${SYNC_MINUTES} min` : 'off' });
+
+// ---------- MCP tools ----------
+const SYNC_SCHEMA = { type: 'object', required: ['day', 'items'], properties: {
+  day: { type: 'string', description: 'YYYY-MM-DD, the date the checklist belongs to' },
+  list: { type: 'string', description: `Reminders list to sync with (default "${DEFAULT_LIST}"; created if missing; smart lists like "Today" are not allowed)` },
+  items: { type: 'array', description: 'The checklist. key must stay stable between runs.', items: { type: 'object', required: ['key', 'text'], properties: {
+    key: { type: 'string' }, text: { type: 'string' }, done: { type: 'boolean' },
+    alert: { type: 'string', description: 'Optional HH:MM 24-hour local time for a Reminders alert' }, reminder_id: { type: 'string' }, source: { type: 'string' } } } },
+  last_synced: { type: 'object', description: 'The last_synced map returned by the previous sync for this day ({} the first time)' },
+  create_missing: { type: 'boolean', description: 'Create reminders for checklist items that have none (default true)' },
+  import_new: { type: 'boolean', description: 'Bring reminders added to the list that day onto the checklist (default true)' } } };
+const SYNC_DESC = 'Two-way sync between a checklist (a to-do list kept in a Claude page, doc, note or file) and an Apple Reminders list. Creates missing reminders, carries ticks both ways (the side that changed since the last sync wins), and imports reminders added on iPhone, iPad or Mac that day. Store the returned items and last_synced and pass them back on the next run.';
+
+const TOOLS = [
+  { name: 'list_reminder_lists', description: 'List the Apple Reminders lists on this Mac, with how many open reminders each has.',
+    inputSchema: { type: 'object', properties: {} }, annotations: { title: 'List Reminders lists', readOnlyHint: true },
+    run: async () => call({ op: 'lists' }) },
+  { name: 'get_reminders', description: `Read reminders from one Apple Reminders list (default "${DEFAULT_LIST}").`,
+    inputSchema: { type: 'object', properties: {
+      list: { type: 'string', description: 'List name' },
+      include_completed: { type: 'boolean', description: 'Also return completed reminders (default false)' },
+      completed_since: { type: 'string', description: 'With include_completed, only completed ones finished on or after this date (YYYY-MM-DD)' } } },
+    annotations: { title: 'Read reminders', readOnlyHint: true },
+    run: async (a) => {
+      const rs = await call({ op: 'read', list: checkList(a.list || DEFAULT_LIST) });
+      return rs.filter(r => !r.completed || (a.include_completed && (!a.completed_since || (localDay(r.completionDate) || '') >= a.completed_since))).map(slim);
+    } },
+  { name: 'search_reminders', description: 'Find reminders in any list whose title contains some text.',
+    inputSchema: { type: 'object', required: ['query'], properties: {
+      query: { type: 'string' }, completed: { type: 'boolean', description: 'Only open (false) or only completed (true); omit for both' },
+      limit: { type: 'integer', description: 'Maximum results (default 50)' } } },
+    annotations: { title: 'Search reminders', readOnlyHint: true },
+    run: async (a) => (await call({ op: 'search', query: a.query, completed: a.completed, limit: a.limit })).map(slim) },
+  { name: 'create_reminder_list', description: 'Create a new Apple Reminders list (does nothing if it already exists).',
+    inputSchema: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+    annotations: { title: 'Create a list', idempotentHint: true },
+    run: async (a) => call({ op: 'ensure', list: checkList(a.name) }) },
+  { name: 'add_reminder', description: 'Add a reminder to an Apple Reminders list, optionally with an alert time and due date.',
+    inputSchema: { type: 'object', required: ['title'], properties: {
+      title: { type: 'string' }, list: { type: 'string' }, notes: { type: 'string' },
+      remind_at: { type: 'string', description: 'Local date-time for the alert, e.g. 2027-01-15T09:30' },
+      due_date: { type: 'string', description: 'Local due date-time, e.g. 2027-01-15T17:00' } } },
+    annotations: { title: 'Add a reminder' },
+    run: async (a) => call({ op: 'add', list: await useList(a.list, true), title: a.title, notes: a.notes, remindAt: a.remind_at, dueDate: a.due_date }) },
+  { name: 'set_reminder_completed', description: 'Tick or untick a reminder by its id.',
+    inputSchema: { type: 'object', required: ['id', 'completed'], properties: { id: { type: 'string' }, completed: { type: 'boolean' } } },
+    annotations: { title: 'Complete a reminder', idempotentHint: true },
+    run: async (a) => call({ op: 'update', id: a.id, completed: a.completed }) },
+  { name: 'update_reminder', description: 'Change a reminder\'s title, notes, alert time or due date by its id.',
+    inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' }, title: { type: 'string' }, notes: { type: 'string' },
+      remind_at: { type: ['string', 'null'], description: 'Local date-time, or null to remove the alert' },
+      due_date: { type: ['string', 'null'], description: 'Local date-time, or null to remove the due date' } } },
+    annotations: { title: 'Edit a reminder', idempotentHint: true },
+    run: async (a) => { const req = { op: 'update', id: a.id }; if ('title' in a) req.title = a.title; if ('notes' in a) req.notes = a.notes;
+      if ('remind_at' in a) req.remindAt = a.remind_at; if ('due_date' in a) req.dueDate = a.due_date; return call(req); } },
+  { name: 'delete_reminder', description: 'Permanently delete a reminder by its id. Prefer set_reminder_completed unless the user asked to delete.',
+    inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
+    annotations: { title: 'Delete a reminder', destructiveHint: true },
+    run: async (a) => call({ op: 'delete', id: a.id }) },
+  { name: 'checklist_get', description: `Show today's checklist, synced with the "${DEFAULT_LIST}" list in Apple Reminders first, so ticks made on iPhone, iPad or Mac are included.`,
+    inputSchema: { type: 'object', properties: {} }, annotations: { title: "Today's checklist" },
+    run: async () => view(await syncLocal()) },
+  { name: 'checklist_add', description: `Add items to today's checklist. Each one appears in the "${DEFAULT_LIST}" Reminders list right away.`,
+    inputSchema: { type: 'object', required: ['items'], properties: { items: { type: 'array', items: { anyOf: [ { type: 'string' },
+      { type: 'object', required: ['text'], properties: { text: { type: 'string' }, alert: { type: 'string', description: 'Optional HH:MM 24-hour local alert time' } } } ] } } } },
+    annotations: { title: 'Add to checklist' },
+    run: async (a) => view(await editLocal((s) => { for (const x of a.items || []) {
+      const it = typeof x === 'string' ? { text: x } : x; if (!it.text) continue;
+      if (s.items.some(i => norm(i.text) === norm(it.text) && !i.done)) continue;
+      s.items.push({ key: newKey(s), text: String(it.text), done: false, alert: it.alert }); } })) },
+  { name: 'checklist_set_done', description: 'Tick or untick a checklist item by its key or its text. The matching reminder updates too.',
+    inputSchema: { type: 'object', required: ['item', 'done'], properties: { item: { type: 'string', description: 'The item key, or its text' }, done: { type: 'boolean' } } },
+    annotations: { title: 'Tick a checklist item', idempotentHint: true },
+    run: async (a) => view(await editLocal((s) => {
+      const it = s.items.find(i => i.key === a.item) || s.items.find(i => norm(i.text) === norm(a.item));
+      if (!it) throw new Error('No checklist item "' + a.item + '" today');
+      it.done = !!a.done; })) },
+  { name: 'checklist_remove', description: 'Take an item off today\'s checklist. Its reminder is left in Reminders unless delete_reminder is true.',
+    inputSchema: { type: 'object', required: ['item'], properties: { item: { type: 'string', description: 'The item key, or its text' }, delete_reminder: { type: 'boolean' } } },
+    annotations: { title: 'Remove a checklist item', destructiveHint: true },
+    run: async (a) => {
+      let gone;
+      const r = await editLocal((s) => { const i = s.items.findIndex(x => x.key === a.item || norm(x.text) === norm(a.item));
+        if (i < 0) throw new Error('No checklist item "' + a.item + '" today'); [gone] = s.items.splice(i, 1); delete s.last_synced[gone.key]; });
+      // A kept reminder keeps its marker, so the sync knows not to import it back.
+      if (a.delete_reminder && gone && gone.reminder_id) await call({ op: 'delete', id: gone.reminder_id });
+      return view(r);
+    } },
+  { name: 'sync_checklist', description: SYNC_DESC, inputSchema: SYNC_SCHEMA,
+    annotations: { title: 'Two-way checklist sync' }, run: syncChecklist },
+  { name: 'sync_daily_todo', description: 'Same as sync_checklist; kept so setups made with version 1.0 keep working.', inputSchema: SYNC_SCHEMA,
+    annotations: { title: 'Two-way checklist sync (1.0 name)' }, run: syncChecklist },
+];
+
+// ---------- JSON-RPC over stdio ----------
+const send = (o) => process.stdout.write(JSON.stringify(o) + '\n');
+async function handle(msg) {
+  const { id, method, params } = msg;
+  if (id === undefined || id === null) return; // notification
+  try {
+    if (method === 'initialize') {
+      return send({ jsonrpc: '2.0', id, result: { protocolVersion: (params && params.protocolVersion) || '2025-06-18',
+        capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'apple-reminders-sync', version: VERSION },
+        instructions: `Reads and writes Apple Reminders on this Mac. Default list: "${DEFAULT_LIST}". Smart lists such as "Today" cannot be written to. To keep a checklist and Reminders in step, call sync_checklist and store the returned items and last_synced for the next run.` } });
+    }
+    if (method === 'ping') return send({ jsonrpc: '2.0', id, result: {} });
+    if (method === 'tools/list') return send({ jsonrpc: '2.0', id, result: { tools: TOOLS.map(({ run, ...t }) => t) } });
+    if (method === 'tools/call') {
+      const tool = TOOLS.find(t => t.name === params.name);
+      if (!tool) return send({ jsonrpc: '2.0', id, error: { code: -32602, message: 'Unknown tool ' + params.name } });
+      try {
+        const out = await tool.run(params.arguments || {});
+        return send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(out, null, 1) }] } });
+      } catch (e) {
+        return send({ jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: String(e.message || e) }] } });
+      }
+    }
+    if (method === 'resources/list') return send({ jsonrpc: '2.0', id, result: { resources: [] } });
+    if (method === 'prompts/list') return send({ jsonrpc: '2.0', id, result: { prompts: [] } });
+    send({ jsonrpc: '2.0', id, error: { code: -32601, message: 'Method not found: ' + method } });
+  } catch (e) {
+    send({ jsonrpc: '2.0', id, error: { code: -32603, message: String(e.message || e) } });
+  }
+}
+
+// Always listen on stdin, however the host launches this file (Claude Desktop may load it through a wrapper,
+// so a require.main check would leave it silent). Tests set REMINDERS_NO_STDIO=1 to import without starting.
+if (!process.env.REMINDERS_NO_STDIO) {
+  process.stdin.setEncoding('utf8');
+  const rl = readline.createInterface({ input: process.stdin, terminal: false });
+  rl.on('line', (line) => { line = line.trim(); if (!line) return; let m; try { m = JSON.parse(line); } catch (e) { return; } handle(m); });
+  rl.on('close', () => process.exit(0));
+  process.stdin.resume();
+  process.stderr.write(`apple-reminders-sync ${VERSION} ready (list "${DEFAULT_LIST}", background sync ${SYNC_MINUTES > 0 ? 'every ' + SYNC_MINUTES + ' min' : 'off'})\n`);
+  try { checkList(DEFAULT_LIST); } catch (e) { process.stderr.write('Setup problem: ' + e.message + '\n'); }
+  // Background sync runs only while the client app keeps this server running, and only once the checklist has been used.
+  if (SYNC_MINUTES > 0) {
+    const tick = () => { if (!fs.existsSync(STATE_FILE)) return;
+      syncLocal().catch(e => process.stderr.write('background sync skipped: ' + (e.message || e) + '\n')); };
+    setTimeout(tick, 5000).unref();
+    setInterval(tick, Math.max(1, SYNC_MINUTES) * 60000).unref();
+  }
+}
+module.exports = { syncChecklist, syncLocal, TOOLS, VERSION, _state: { loadState, rollDay, STATE_FILE } };

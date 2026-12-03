@@ -1,0 +1,9 @@
+test/
+docs/
+assets/
+.git/
+.github/
+*.mcpb
+server.json
+CHANGELOG.md
+.gitignore

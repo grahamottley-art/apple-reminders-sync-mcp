@@ -1,0 +1,32 @@
+# On a version tag (v1.2.0): test, build the .mcpb, attach it to a GitHub release,
+# and publish the listing to the official MCP Registry (no secrets needed: GitHub OIDC).
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+  id-token: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm test
+      - run: npx -y @anthropic-ai/mcpb pack . apple-reminders-sync.mcpb
+      - name: Create GitHub release
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh release create "$GITHUB_REF_NAME" apple-reminders-sync.mcpb --title "Apple Reminders Sync $GITHUB_REF_NAME" --notes-file CHANGELOG.md
+      - name: Point server.json at this release
+        run: |
+          SHA=$(sha256sum apple-reminders-sync.mcpb | cut -d' ' -f1)
+          VER="${GITHUB_REF_NAME#v}"
+          jq --arg sha "$SHA" --arg ver "$VER" --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/apple-reminders-sync.mcpb" \
+            '.version=$ver | .packages[0].fileSha256=$sha | .packages[0].identifier=$url' server.json > s.json && mv s.json server.json
+      - name: Publish to the MCP Registry
+        run: |
+          curl -sL "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz" | tar xz mcp-publisher
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish
