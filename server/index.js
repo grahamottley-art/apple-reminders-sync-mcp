@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
 
-const VERSION = '1.1.1';
+const VERSION = '1.1.2';
 const SMART_LISTS = ['today', 'scheduled', 'all', 'flagged', 'completed', 'assigned to me'];
 const cfg = (v) => String(v || '').trim().replace(/^\$\{.*\}$/, '');
 const DEFAULT_LIST = cfg(process.env.DEFAULT_LIST) || 'Claude';
@@ -31,7 +31,8 @@ function realCall(req) {
           if (/-1743|not allowed|Not authorized/i.test(msg)) {
             return reject(new Error('macOS blocked access to Reminders. Open System Settings > Privacy & Security > Automation (and > Reminders), allow Claude to control Reminders, then try again.'));
           }
-          return reject(new Error(msg.trim().slice(0, 500)));
+          const why = err.killed ? ' (timed out)' : err.signal ? ' (signal ' + err.signal + ')' : err.code !== undefined ? ' (exit ' + err.code + ')' : '';
+          return reject(new Error((String(stderr || '').trim() || 'Reminders did not answer' + why).slice(0, 500)));
         }
         try { resolve(JSON.parse(stdout)); } catch (e) { reject(new Error('Unexpected reply from Reminders: ' + stdout.slice(0, 200))); }
       });
@@ -253,7 +254,19 @@ const TOOLS = [
       query: { type: 'string' }, completed: { type: 'boolean', description: 'Only open (false) or only completed (true); omit for both' },
       limit: { type: 'integer', description: 'Maximum results (default 50)' } } },
     annotations: { title: 'Search reminders', readOnlyHint: true },
-    run: async (a) => (await call({ op: 'search', query: a.query, completed: a.completed, limit: a.limit })).map(slim) },
+    // Searches list by list with the same read that get_reminders uses, which works on every macOS version.
+    run: async (a) => {
+      const q = norm(a.query), lim = a.limit || 50, out = [], skipped = [];
+      for (const l of await call({ op: 'lists' })) {
+        let rs; try { rs = await call({ op: 'read', list: l.name }); } catch (e) { skipped.push(l.name); continue; }
+        for (const r of rs) {
+          if (!norm(r.name).includes(q)) continue;
+          if (a.completed !== undefined && !!r.completed !== !!a.completed) continue;
+          out.push(slim({ ...r, list: l.name })); if (out.length >= lim) return out;
+        }
+      }
+      return skipped.length ? { results: out, skipped_lists: skipped } : out;
+    } },
   { name: 'create_reminder_list', description: 'Create a new Apple Reminders list (does nothing if it already exists).',
     inputSchema: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
     annotations: { title: 'Create a list', idempotentHint: true },

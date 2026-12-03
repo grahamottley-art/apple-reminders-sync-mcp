@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.2
+- Fix: search_reminders reads each list the same way get_reminders does, so it works on every Mac.
+- Errors from the Reminders app now say what went wrong instead of "Command failed".
+
 ## 1.1.1
 - Fix: search_reminders now works on all macOS versions (searches list by list).
 
