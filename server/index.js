@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
 
-const VERSION = '1.1.0';
+const VERSION = '1.1.1';
 const SMART_LISTS = ['today', 'scheduled', 'all', 'flagged', 'completed', 'assigned to me'];
 const cfg = (v) => String(v || '').trim().replace(/^\$\{.*\}$/, '');
 const DEFAULT_LIST = cfg(process.env.DEFAULT_LIST) || 'Claude';

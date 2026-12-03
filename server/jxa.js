@@ -46,10 +46,19 @@ function run(argv) {
     case 'read':
       return JSON.stringify(dump(findList(req.list).reminders, false));
     case 'search': {
-      var spec = req.completed === undefined
-        ? R.reminders.whose({ name: { _contains: req.query } })
-        : R.reminders.whose({ _and: [{ name: { _contains: req.query } }, { completed: !!req.completed }] });
-      return JSON.stringify(dump(spec, true).slice(0, req.limit || 50));
+      // Search list by list: an app-wide "whose" query fails on some macOS versions.
+      var q = String(req.query).toLowerCase(), found = [], lim = req.limit || 50;
+      var lnames = R.lists.name();
+      for (var li = 0; li < lnames.length && found.length < lim; li++) {
+        var rows;
+        try { rows = dump(R.lists[li].reminders, false); } catch (e) { continue; }
+        for (var k = 0; k < rows.length && found.length < lim; k++) {
+          if (String(rows[k].name || '').toLowerCase().indexOf(q) < 0) continue;
+          if (req.completed !== undefined && rows[k].completed !== !!req.completed) continue;
+          rows[k].list = lnames[li]; found.push(rows[k]);
+        }
+      }
+      return JSON.stringify(found);
     }
     case 'add': {
       var L = findList(req.list);

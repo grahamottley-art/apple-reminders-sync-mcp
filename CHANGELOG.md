@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.1.1
+- Fix: search_reminders now works on all macOS versions (searches list by list).
+
 ## 1.1.0
 - Built-in daily checklist (`checklist_get`, `checklist_add`, `checklist_set_done`, `checklist_remove`) synced in the background.
 - Choose the sync interval at install (default every minute; 0 turns it off).
