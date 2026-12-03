@@ -2,8 +2,11 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-09-29/server.schema.json",
   "name": "io.github.grahamottley-art/apple-reminders-sync",
   "title": "Apple Reminders Sync",
-  "description": "Two-way sync between Claude and Apple Reminders on macOS, with background sync and smart-list protection.",
-  "repository": { "url": "https://github.com/grahamottley-art/apple-reminders-sync-mcp", "source": "github" },
+  "description": "Two-way sync between Claude and Apple Reminders on Mac and iPhone, with background sync.",
+  "repository": {
+    "url": "https://github.com/grahamottley-art/apple-reminders-sync-mcp",
+    "source": "github"
+  },
   "websiteUrl": "https://grahamottley-art.github.io/apple-reminders-sync-mcp/",
   "version": "1.1.0",
   "packages": [
@@ -11,7 +14,9 @@
       "registryType": "mcpb",
       "identifier": "https://github.com/grahamottley-art/apple-reminders-sync-mcp/releases/download/v1.1.0/apple-reminders-sync.mcpb",
       "fileSha256": "SHA256_PLACEHOLDER",
-      "transport": { "type": "stdio" }
+      "transport": {
+        "type": "stdio"
+      }
     }
   ]
 }
