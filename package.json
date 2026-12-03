@@ -1,7 +1,7 @@
 {
   "name": "apple-reminders-sync-mcp",
   "version": "1.1.1",
-  "mcpName": "io.github.GITHUB_USER/apple-reminders-sync",
+  "mcpName": "io.github.grahamottley-art/apple-reminders-sync",
   "description": "Two-way sync between Claude and Apple Reminders on macOS: an MCP server and one-click Claude Desktop extension with background sync, smart-list protection and zero dependencies.",
   "main": "server/index.js",
   "bin": { "apple-reminders-sync-mcp": "server/index.js" },
@@ -15,7 +15,7 @@
   "keywords": ["mcp", "mcp-server", "model-context-protocol", "claude", "claude-desktop", "claude-code", "mcpb", "apple-reminders", "reminders", "macos", "iphone", "todo", "checklist", "two-way-sync", "productivity"],
   "author": "Graham Ottley",
   "license": "MIT",
-  "homepage": "https://GITHUB_USER.github.io/apple-reminders-sync-mcp/",
-  "repository": { "type": "git", "url": "git+https://github.com/GITHUB_USER/apple-reminders-sync-mcp.git" },
-  "bugs": { "url": "https://github.com/GITHUB_USER/apple-reminders-sync-mcp/issues" }
+  "homepage": "https://grahamottley-art.github.io/apple-reminders-sync-mcp/",
+  "repository": { "type": "git", "url": "git+https://github.com/grahamottley-art/apple-reminders-sync-mcp.git" },
+  "bugs": { "url": "https://github.com/grahamottley-art/apple-reminders-sync-mcp/issues" }
 }

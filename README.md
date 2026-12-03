@@ -6,7 +6,7 @@
 
 Apple Reminders Sync is a free, open-source [Model Context Protocol (MCP)](https://modelcontextprotocol.io) server and Claude Desktop extension for macOS. It works in Claude Desktop, Claude Code and any other MCP client.
 
-[**Download the installer (.mcpb)**](https://github.com/GITHUB_USER/apple-reminders-sync-mcp/releases/latest) · [Website](https://GITHUB_USER.github.io/apple-reminders-sync-mcp/) · [Report a problem](https://github.com/GITHUB_USER/apple-reminders-sync-mcp/issues)
+[**Download the installer (.mcpb)**](https://github.com/grahamottley-art/apple-reminders-sync-mcp/releases/latest) · [Website](https://grahamottley-art.github.io/apple-reminders-sync-mcp/) · [Report a problem](https://github.com/grahamottley-art/apple-reminders-sync-mcp/issues)
 
 ---
 
@@ -29,7 +29,7 @@ Most Apple Reminders MCP servers let Claude add, list and delete reminders. This
 
 ### Claude Desktop (one click)
 
-1. Download **`apple-reminders-sync.mcpb`** from the [latest release](https://github.com/GITHUB_USER/apple-reminders-sync-mcp/releases/latest).
+1. Download **`apple-reminders-sync.mcpb`** from the [latest release](https://github.com/grahamottley-art/apple-reminders-sync-mcp/releases/latest).
 2. Double-click it. Claude Desktop opens the install screen.
 3. Answer three setup questions (below) and click **Install**.
 4. The first time Claude uses it, macOS asks whether Claude can control Reminders. Click **OK**.
@@ -39,7 +39,7 @@ If the extension shows "Unable to connect", open **Settings > Extensions** in Cl
 ### Claude Code
 
 ```bash
-git clone https://github.com/GITHUB_USER/apple-reminders-sync-mcp.git
+git clone https://github.com/grahamottley-art/apple-reminders-sync-mcp.git
 claude mcp add -s user apple-reminders-sync -e DEFAULT_LIST=Claude -- node "$PWD/apple-reminders-sync-mcp/server/index.js"
 ```
 
