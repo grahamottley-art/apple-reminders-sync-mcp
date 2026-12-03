@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Setup help and troubleshooting
+    url: https://github.com/grahamottley-art/apple-reminders-sync-mcp#troubleshooting
+    about: Most install and permission problems are covered here.

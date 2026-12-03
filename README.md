@@ -6,7 +6,7 @@
 
 Apple Reminders Sync is a free, open-source [Model Context Protocol (MCP)](https://modelcontextprotocol.io) server and Claude Desktop extension for macOS. It works in Claude Desktop, Claude Code and any other MCP client.
 
-[**Download the installer (.mcpb)**](https://github.com/grahamottley-art/apple-reminders-sync-mcp/releases/latest) · [Website](https://grahamottley-art.github.io/apple-reminders-sync-mcp/) · [Report a problem](https://github.com/grahamottley-art/apple-reminders-sync-mcp/issues)
+[**Download the installer (.mcpb)**](https://github.com/grahamottley-art/apple-reminders-sync-mcp/releases/latest) · [Website](https://grahamottley-art.github.io/apple-reminders-sync-mcp/) · [Send feedback](https://github.com/grahamottley-art/apple-reminders-sync-mcp#feedback)
 
 ---
 
@@ -129,6 +129,14 @@ Everything stays on your Mac. The extension talks to the Reminders app through m
 **Is it an official Apple or Anthropic product?** No. It's an independent open-source project. Apple and Reminders are trademarks of Apple Inc.; Claude is a trademark of Anthropic.
 
 **Can I sync more than one list?** The built-in checklist uses one list. `sync_checklist` takes any list name, so Claude can keep other checklists in sync with other lists.
+
+## Feedback
+
+Using it? I'd love to hear how it goes.
+
+- [Report a problem](https://github.com/grahamottley-art/apple-reminders-sync-mcp/issues/new?template=bug_report.yml)
+- [Suggest an idea](https://github.com/grahamottley-art/apple-reminders-sync-mcp/issues/new?template=feature_request.yml)
+- If it's useful to you, a star on GitHub helps other people find it.
 
 ## Development
 

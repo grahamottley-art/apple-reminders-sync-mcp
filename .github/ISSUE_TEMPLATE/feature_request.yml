@@ -1,0 +1,19 @@
+name: Idea or request
+description: Suggest something Apple Reminders Sync should do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like it to do?
+    validations: { required: true }
+  - type: textarea
+    id: why
+    attributes:
+      label: Why would it help you?
+      description: The situation you're in helps us prioritize.
+  - type: dropdown
+    id: importance
+    attributes:
+      label: How much would this matter to you?
+      options: [Nice to have, Would use it often, Can't use the extension without it]
