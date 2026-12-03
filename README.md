@@ -1,4 +1,4 @@
-<p align="center"><img src="icon.png" width="120" alt="Apple Reminders Sync icon: a checklist with a two-way sync badge"></p>
+<p align="center"><img src="icon.png" width="120" alt="Apple Reminders Sync icon: a checklist with colored asterisk bullets and a two-way sync badge"></p>
 
 # Apple Reminders Sync for Claude
 
