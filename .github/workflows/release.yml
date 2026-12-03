@@ -33,19 +33,27 @@ jobs:
         run: |
           gh release create "v${{ steps.ver.outputs.ver }}" apple-reminders-sync.mcpb \
             --target "$GITHUB_SHA" --title "Apple Reminders Sync ${{ steps.ver.outputs.ver }}" --notes-file CHANGELOG.md --latest
-      - name: Point server.json at this release
-        if: steps.ver.outputs.new == 'true'
+  registry:
+    # Lists the latest release in the official MCP Registry, unless that version is already listed.
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish to the MCP Registry
+        env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          VER="${{ steps.ver.outputs.ver }}"
+          VER=$(jq -r .version manifest.json)
+          NAME=$(jq -r .name server.json)
+          if curl -s "https://registry.modelcontextprotocol.io/v0/servers?search=apple-reminders-sync" | jq -e --arg n "$NAME" --arg v "$VER" '.servers[]? | (.server // .) | select(.name==$n and .version==$v)' >/dev/null; then
+            echo "Already listed"; exit 0; fi
+          gh release download "v$VER" -p apple-reminders-sync.mcpb
           SHA=$(sha256sum apple-reminders-sync.mcpb | cut -d' ' -f1)
           URL="https://github.com/$GITHUB_REPOSITORY/releases/download/v$VER/apple-reminders-sync.mcpb"
           jq --arg sha "$SHA" --arg ver "$VER" --arg url "$URL" \
             '.version=$ver | .packages[0].fileSha256=$sha | .packages[0].identifier=$url' server.json > s.json && mv s.json server.json
-          cat server.json
-      - name: Publish to the MCP Registry
-        if: steps.ver.outputs.new == 'true'
-        continue-on-error: true
-        run: |
           curl -sL "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz" | tar xz mcp-publisher
-          ./mcp-publisher login github-oidc
-          ./mcp-publisher publish
+          set +e
+          ./mcp-publisher login github-oidc > out.txt 2>&1 && ./mcp-publisher publish >> out.txt 2>&1
+          RC=$?
+          cat out.txt
+          if [ $RC -ne 0 ]; then echo "::error title=MCP Registry::$(tail -c 600 out.txt | tr '\n' ' ')"; exit 1; fi
