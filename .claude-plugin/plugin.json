@@ -1,7 +1,7 @@
 {
   "name": "reminders-sync",
   "displayName": "Reminders Sync",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Two-way sync between Claude and Apple Reminders on your Mac: a daily checklist that stays in step with a Reminders list, plus tools to read, add, search, edit and complete reminders. Runs locally on macOS.",
   "author": {
     "name": "Graham Ottley",

@@ -117,6 +117,7 @@ To have Claude's tasks appear in **Today** anyway, give them an alert time (Clau
 - Each synced reminder carries a small tag in its notes, `[checklist-sync 2027-01-15 c3]`, that links it to its checklist item. Leave it there.
 - **Whichever side changed since the last sync wins.** Tick on your phone and the checklist updates. Untick in Claude and the reminder reopens. On the very first sync, a tick on either side counts.
 - Reminders you add to the synced list that day are pulled onto the checklist.
+- Deleting a synced reminder (or moving it to another list) takes it off the checklist; it isn't recreated.
 - A reminder with the same title made that day is linked instead of duplicated.
 - The background timer runs only while Claude Desktop is open and your Mac is awake. Nothing is lost when it isn't: the next sync catches up.
 

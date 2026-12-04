@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
 
-const VERSION = '1.2.0';
+const VERSION = '1.2.1';
 const SMART_LISTS = ['today', 'scheduled', 'all', 'flagged', 'completed', 'assigned to me'];
 const cfg = (v) => String(v || '').trim().replace(/^\$\{.*\}$/, '');
 const DEFAULT_LIST = cfg(process.env.DEFAULT_LIST) || 'Claude';
@@ -134,6 +134,13 @@ async function syncChecklist(a) {
     if (!it.key || !it.text) continue;
     let r = byMark.get(it.key);
     if (!r && it.reminder_id) r = rems.find(x => x.id === it.reminder_id);
+    if (!r && it.reminder_id) {
+      // It was linked before and is gone now: deleted (on iPhone, Mac, or by another app) or moved to another list.
+      // Take it off the checklist instead of recreating it.
+      it._removed = true;
+      actions.push(`removed "${it.text}" from the checklist (deleted or moved in Reminders)`);
+      continue;
+    }
     if (!r) {
       // adopt an unmarked reminder with the same title made that day, instead of creating a duplicate
       r = rems.find(x => !used.has(x.id) && !MARK_RE.test(x.body || '') && norm(x.name) === norm(it.text) && localDay(x.creationDate) === day);
@@ -175,6 +182,7 @@ async function syncChecklist(a) {
     }
   }
 
+  for (let i = items.length - 1; i >= 0; i--) if (items[i]._removed) items.splice(i, 1);
   const lastOut = {};
   for (const it of items) if (it.key) lastOut[it.key] = { done: !!it.done };
   return { day, list: listName, items, last_synced: lastOut, synced_at: new Date().toISOString(),

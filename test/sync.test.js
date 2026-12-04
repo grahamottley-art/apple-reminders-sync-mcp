@@ -47,6 +47,18 @@ test('reminders added on the phone that day are imported once', async () => {
   assert.equal(r.items.length, 2);
 });
 
+test('a reminder deleted elsewhere leaves the checklist instead of coming back', async () => {
+  let r = await srv.syncChecklist({ day: today, list: 'Del', items: [{ key: 'a', text: 'Keep me' }, { key: 'b', text: 'Delete me' }], last_synced: {} });
+  const gone = r.items.find(i => i.text === 'Delete me').reminder_id;
+  await tool('delete_reminder').run({ id: gone });                              // deleted on the iPhone or by another app
+  r = await srv.syncChecklist({ day: today, list: 'Del', items: r.items, last_synced: r.last_synced });
+  assert.deepEqual(r.items.map(i => i.text), ['Keep me']);
+  assert.ok(!('b' in r.last_synced));
+  assert.equal(db().lists.Del.length, 1);                                       // not recreated
+  r = await srv.syncChecklist({ day: today, list: 'Del', items: r.items, last_synced: r.last_synced });
+  assert.equal(r.summary, 'Already in sync');
+});
+
 test('smart lists are refused with a clear message', async () => {
   await assert.rejects(srv.syncChecklist({ day: today, list: 'Today', items: [] }), /smart list/);
   await assert.rejects(tool('add_reminder').run({ title: 'x', list: 'Flagged' }), /smart list/);

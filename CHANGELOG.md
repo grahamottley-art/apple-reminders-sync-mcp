@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.1
+- Fix: a synced reminder deleted on iPhone, Mac or by another app now leaves the checklist instead of being recreated on the next sync.
+- The plugin's server is named apple-reminders-sync, so it can't be confused with other Reminders connectors.
+
 ## 1.2.0
 - Also packaged as a Claude plugin ("Reminders Sync") for Claude Code and Cowork, with a skill that guides Claude.
 - Published privacy policy.
