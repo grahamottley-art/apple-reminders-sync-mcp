@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
 
-const VERSION = '1.2.1';
+const VERSION = '1.2.2';
 const SMART_LISTS = ['today', 'scheduled', 'all', 'flagged', 'completed', 'assigned to me'];
 const cfg = (v) => String(v || '').trim().replace(/^\$\{.*\}$/, '');
 const DEFAULT_LIST = cfg(process.env.DEFAULT_LIST) || 'Claude';
@@ -111,10 +111,35 @@ async function useList(name, create) {
   return n;
 }
 
+// ---------- one sync at a time, across every copy of this server ----------
+// Claude Desktop, Cowork and Claude Code can each start their own copy. Without this lock two copies
+// could both see an item with no reminder yet and both create one (duplicate reminders).
+const LOCK_FILE = path.join(STATE_DIR, 'sync.lock');
+const LOCK_STALE_MS = 2 * 60 * 1000;
+let lockDepth = 0;
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+async function withLock(fn) {
+  if (lockDepth > 0) { lockDepth++; try { return await fn(); } finally { lockDepth--; } }
+  fs.mkdirSync(STATE_DIR, { recursive: true });
+  const deadline = Date.now() + 100000;
+  for (;;) {
+    try { const fd = fs.openSync(LOCK_FILE, 'wx'); fs.writeSync(fd, `${process.pid} ${new Date().toISOString()}`); fs.closeSync(fd); break; }
+    catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      try { if (Date.now() - fs.statSync(LOCK_FILE).mtimeMs > LOCK_STALE_MS) fs.unlinkSync(LOCK_FILE); } catch (e2) { /* another copy just took or freed it */ }
+      if (Date.now() > deadline) throw new Error('Another sync is still running; try again in a minute.');
+      await sleep(150 + Math.floor(Math.random() * 200));
+    }
+  }
+  lockDepth = 1;
+  try { return await fn(); } finally { lockDepth = 0; try { fs.unlinkSync(LOCK_FILE); } catch (e) { /* already gone */ } }
+}
+
 // ---------- the two-way sync ----------
 // items: a checklist [{key,text,done,alert?,reminder_id?}]; last_synced: {key:{done}} returned by the previous run.
 // Per item: whichever side changed since the last sync wins; with no history, a tick on either side wins.
-async function syncChecklist(a) {
+const syncChecklist = (a) => withLock(() => syncChecklistUnlocked(a));
+async function syncChecklistUnlocked(a) {
   const day = a.day;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day || '')) throw new Error('day must be YYYY-MM-DD');
   const listName = await useList(a.list, true);
@@ -125,10 +150,29 @@ async function syncChecklist(a) {
   const actions = [];
   const today = localDay(new Date());
 
-  const rems = await call({ op: 'read', list: listName });
+  let rems = await call({ op: 'read', list: listName });
+  // Clean up duplicates: two reminders carrying the same tag for this day are copies of one item.
+  // Keep the one the checklist already points at (or the oldest) and delete the identical extras.
+  const linked = new Set(items.map(i => i.reminder_id).filter(Boolean));
+  const groups = new Map();
+  for (const r of rems) { const m = MARK_RE.exec(r.body || ''); if (m && m[1] === day) { const k = m[2]; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); } }
+  const dropped = new Set();
+  for (const [, g] of groups) {
+    if (g.length < 2) continue;
+    g.sort((x, y) => (linked.has(y.id) - linked.has(x.id)) || String(x.creationDate).localeCompare(String(y.creationDate)));
+    const keep = g[0];
+    for (const extra of g.slice(1)) {
+      if (norm(extra.name) !== norm(keep.name)) continue;   // only exact copies
+      if (extra.completed && !keep.completed) { await call({ op: 'update', id: keep.id, completed: true }); keep.completed = true; }
+      await call({ op: 'delete', id: extra.id });
+      dropped.add(extra.id);
+      actions.push(`removed a duplicate of "${keep.name}" in Reminders`);
+    }
+  }
+  if (dropped.size) rems = rems.filter(r => !dropped.has(r.id));
   const used = new Set();
   const byMark = new Map();
-  for (const r of rems) { const m = MARK_RE.exec(r.body || ''); if (m && m[1] === day) byMark.set(m[2], r); }
+  for (const r of rems) { const m = MARK_RE.exec(r.body || ''); if (m && m[1] === day && !byMark.has(m[2])) byMark.set(m[2], r); }
 
   for (const it of items) {
     if (!it.key || !it.text) continue;
@@ -210,21 +254,19 @@ function rollDay(s) {
 let syncing = null;
 async function syncLocal() {
   if (syncing) return syncing;                       // never run two syncs at once
-  syncing = (async () => {
+  syncing = withLock(async () => {
     const s = rollDay(loadState());
     const res = await syncChecklist({ day: s.day, list: DEFAULT_LIST, items: s.items, last_synced: s.last_synced });
     const next = { ...s, items: res.items, last_synced: res.last_synced, synced_at: res.synced_at, last_actions: res.actions };
     saveState(next);
     return { ...res, carried_over: s.items.filter(i => i.carried_from).length || undefined };
-  })();
+  });
   try { return await syncing; } finally { syncing = null; }
 }
 function newKey(s) { s.seq = (s.seq || 0) + 1; return 'c' + s.seq; }
 async function editLocal(fn) {
   if (syncing) { try { await syncing; } catch (e) { /* the edit still goes ahead */ } }
-  const s = rollDay(loadState());
-  fn(s);
-  saveState(s);
+  const s = await withLock(async () => { const st = rollDay(loadState()); fn(st); saveState(st); return st; });
   try { return await syncLocal(); }
   catch (e) { return { day: s.day, items: s.items, warning: 'Saved, but could not reach Reminders yet: ' + (e.message || e) }; }
 }

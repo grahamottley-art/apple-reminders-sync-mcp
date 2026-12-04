@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.2
+- Fix: reminders could be added twice when more than one copy of the extension was running (for example Claude Desktop and Cowork, or two app windows). Syncs now take turns across every copy.
+- Duplicates already created this way are cleaned up on the next sync, keeping the one that was ticked.
+
 ## 1.2.1
 - Fix: a synced reminder deleted on iPhone, Mac or by another app now leaves the checklist instead of being recreated on the next sync.
 - The plugin's server is named apple-reminders-sync, so it can't be confused with other Reminders connectors.

@@ -2,7 +2,7 @@
   "manifest_version": "0.2",
   "name": "apple-reminders-sync",
   "display_name": "Apple Reminders Sync",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "Two-way sync between Claude and Apple Reminders on your Mac. Tick a task on your iPhone and Claude sees it; Claude adds a task and your phone reminds you.",
   "long_description": "Apple Reminders Sync connects Claude to the Reminders app on your Mac and keeps a daily checklist in sync with a Reminders list in both directions. Ticks made on iPhone, iPad, Apple Watch or Mac flow back to Claude, and items Claude adds show up as reminders with alerts. It syncs in the background as often as every minute while Claude is open, carries unfinished items to the next day, and refuses smart lists such as Today, the most common reason Reminders automations silently fail. Everything runs locally through macOS automation: no account, no cloud service, no API keys, and no dependencies to install.",
   "author": {

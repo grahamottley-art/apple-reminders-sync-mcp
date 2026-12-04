@@ -96,6 +96,31 @@ test('a new day carries unfinished items over and drops finished ones', () => {
   assert.equal(s.items[0].carried_from, '2000-01-01');
 });
 
+test('several copies running at once create each reminder only once', async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'ars-race-'));
+  const env = { ...process.env, REMINDERS_FAKE_FILE: path.join(d, 'rem.json'), STATE_DIR: path.join(d, 'state'), DEFAULT_LIST: 'Claude', SYNC_INTERVAL_MINUTES: '0' };
+  fs.writeFileSync(env.REMINDERS_FAKE_FILE, JSON.stringify({ lists: { Claude: [] }, seq: 0 }));
+  const run = () => new Promise((res, rej) => { const p = spawn(process.execPath, [path.join(__dirname, 'race-child.js')], { env });
+    let err = ''; p.stderr.on('data', x => { err += x; }); p.on('close', c => c === 0 ? res() : rej(new Error(err))); });
+  await Promise.all([run(), run(), run(), run()]);
+  const list = JSON.parse(fs.readFileSync(env.REMINDERS_FAKE_FILE, 'utf8')).lists.Claude;
+  assert.equal(list.filter(r => r.name === 'Wash the dog').length, 1);
+  assert.ok(!fs.existsSync(path.join(env.STATE_DIR, 'sync.lock')));
+});
+
+test('existing duplicates with the same tag are cleaned up, keeping a tick', async () => {
+  const now = new Date().toISOString();
+  const d = db(); d.lists.Dup = [
+    { id: 'x-apple-reminder://D1', name: 'Wash the dog', body: `[checklist-sync ${today} c2]`, completed: false, creationDate: now, modificationDate: now },
+    { id: 'x-apple-reminder://D2', name: 'Wash the dog', body: `[checklist-sync ${today} c2]`, completed: true, creationDate: now, modificationDate: now }];
+  fs.writeFileSync(process.env.REMINDERS_FAKE_FILE, JSON.stringify(d));
+  const r = await srv.syncChecklist({ day: today, list: 'Dup', items: [{ key: 'c2', text: 'Wash the dog', reminder_id: 'x-apple-reminder://D1' }], last_synced: { c2: { done: false } } });
+  assert.equal(db().lists.Dup.length, 1);
+  assert.equal(db().lists.Dup[0].id, 'x-apple-reminder://D1');
+  assert.equal(db().lists.Dup[0].completed, true);
+  assert.equal(r.items[0].done, true);
+});
+
 test('the server answers MCP initialize and tools/list over stdio', async () => {
   const env = { ...process.env }; delete env.REMINDERS_NO_STDIO;
   const p = spawn(process.execPath, [path.join(__dirname, '..', 'server', 'index.js')], { env: { ...env, SYNC_INTERVAL_MINUTES: '0' } });
