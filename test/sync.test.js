@@ -59,6 +59,16 @@ test('a reminder deleted elsewhere leaves the checklist instead of coming back',
   assert.equal(r.summary, 'Already in sync');
 });
 
+test('reminders carry no visible tag, and their notes are left alone', async () => {
+  let r = await srv.syncChecklist({ day: today, list: 'Clean', items: [{ key: 'a', text: 'Water plants' }], last_synced: {} });
+  assert.equal(db().lists.Clean[0].body, '');
+  await tool('update_reminder').run({ id: r.items[0].reminder_id, notes: 'Use the blue can' });   // a note typed on the iPhone
+  r = await srv.syncChecklist({ day: today, list: 'Clean', items: r.items, last_synced: r.last_synced });
+  assert.equal(r.summary, 'Already in sync');
+  assert.equal(db().lists.Clean.length, 1);                                     // still linked, not re-imported
+  assert.equal(db().lists.Clean[0].body, 'Use the blue can');
+});
+
 test('smart lists are refused with a clear message', async () => {
   await assert.rejects(srv.syncChecklist({ day: today, list: 'Today', items: [] }), /smart list/);
   await assert.rejects(tool('add_reminder').run({ title: 'x', list: 'Flagged' }), /smart list/);
@@ -71,6 +81,7 @@ test('reminders marked by version 1.0 still match (no duplicates)', async () => 
   const r = await srv.syncChecklist({ day: today, list: 'Old', items: [{ key: 'c0', text: 'Legacy item' }], last_synced: {} });
   assert.equal(db().lists.Old.length, 1);
   assert.equal(r.items[0].done, true);
+  assert.equal(db().lists.Old[0].body, '');                                     // old tag removed from the notes
 });
 
 test('built-in checklist: add, tick, remove, and sync with the configured list', async () => {

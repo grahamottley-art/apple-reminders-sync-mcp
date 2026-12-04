@@ -10,7 +10,7 @@
 <h2>Data collection</h2>
 <p>The software runs entirely on your Mac. It reads and writes reminders in the Reminders app through macOS automation (<code>osascript</code>) only when Claude calls one of its tools or when its background sync runs. The author collects nothing: there is no server, account, analytics, telemetry or tracking.</p>
 <h2>Usage and storage</h2>
-<p>Reminder titles, notes, dates and completion status are passed to Claude only as the results of the tools Claude calls, and Claude handles them under your agreement with Anthropic. The daily checklist and its sync state are stored on your Mac at <code>~/Library/Application Support/apple-reminders-sync/checklist.json</code>. Synced reminders carry a short tag in their notes, such as <code>[checklist-sync 2027-01-15 c3]</code>, to link them to checklist items.</p>
+<p>Reminder titles, notes, dates and completion status are passed to Claude only as the results of the tools Claude calls, and Claude handles them under your agreement with Anthropic. The daily checklist and its sync state are stored on your Mac at <code>~/Library/Application Support/apple-reminders-sync/checklist.json</code>. Which reminder belongs to which checklist item is kept beside it in <code>links.json</code>; nothing is added to your reminders.</p>
 <h2>Third-party sharing</h2>
 <p>The software sends no data to the author or to any third party. Your reminders sync between your devices through Apple's iCloud as they normally do.</p>
 <h2>Data retention</h2>

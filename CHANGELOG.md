@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.0
+- Reminders no longer show a technical tag in their notes. The link between each reminder and its checklist item is kept in a small file on your Mac instead.
+- Tags written by earlier versions are removed automatically on the next sync. Notes you write yourself are left alone.
+
 ## 1.2.2
 - Fix: reminders could be added twice when more than one copy of the extension was running (for example Claude Desktop and Cowork, or two app windows). Syncs now take turns across every copy.
 - Duplicates already created this way are cleaned up on the next sync, keeping the one that was ticked.

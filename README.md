@@ -114,7 +114,7 @@ To have Claude's tasks appear in **Today** anyway, give them an alert time (Clau
 
 ## How the sync works
 
-- Each synced reminder carries a small tag in its notes, `[checklist-sync 2027-01-15 c3]`, that links it to its checklist item. Leave it there.
+- The extension remembers which reminder belongs to which checklist item in a small file on your Mac, so your reminders stay clean: no tags or codes in their notes.
 - **Whichever side changed since the last sync wins.** Tick on your phone and the checklist updates. Untick in Claude and the reminder reopens. On the very first sync, a tick on either side counts.
 - Reminders you add to the synced list that day are pulled onto the checklist.
 - Deleting a synced reminder (or moving it to another list) takes it off the checklist; it isn't recreated.
@@ -124,7 +124,7 @@ To have Claude's tasks appear in **Today** anyway, give them an alert time (Clau
 ## Privacy Policy
 
 - **Data collection:** everything runs on your Mac. The extension reads and writes the Reminders app through macOS automation (`osascript`) only when Claude calls a tool or the background sync runs. No server, account, analytics or telemetry.
-- **Usage and storage:** reminder details go to Claude only as tool results. The checklist and sync state are stored at `~/Library/Application Support/apple-reminders-sync/checklist.json`. Synced reminders carry a small tag in their notes.
+- **Usage and storage:** reminder details go to Claude only as tool results. The checklist and sync state are stored at `~/Library/Application Support/apple-reminders-sync/checklist.json`. Which reminder belongs to which checklist item is kept in `links.json` in the same folder.
 - **Third-party sharing:** none. Reminders sync between your devices through iCloud as usual.
 - **Data retention:** the checklist file holds the current day (plus carried-over items). Delete it or uninstall to remove it.
 - **Contact:** [open an issue](https://github.com/grahamottley-art/apple-reminders-sync-mcp/issues).

@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
 
-const VERSION = '1.2.2';
+const VERSION = '1.3.0';
 const SMART_LISTS = ['today', 'scheduled', 'all', 'flagged', 'completed', 'assigned to me'];
 const cfg = (v) => String(v || '').trim().replace(/^\$\{.*\}$/, '');
 const DEFAULT_LIST = cfg(process.env.DEFAULT_LIST) || 'Claude';
@@ -83,7 +83,6 @@ const call = (req) => FAKE ? Promise.resolve().then(() => fakeCall(req)) : realC
 // Each synced reminder carries a small marker in its notes so it can be matched to its checklist item.
 // "daily-todo" is the marker used by v1.0; it is still recognised.
 const MARK_RE = /\[(?:checklist-sync|daily-todo) (\d{4}-\d{2}-\d{2}) ([A-Za-z0-9_-]+)\]/;
-const marker = (day, key) => `[checklist-sync ${day} ${key}]`;
 const norm = (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
 function localDay(v) {
   if (!v) return null;
@@ -91,10 +90,18 @@ function localDay(v) {
   const p = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
-function withMarker(body, day, key) {
-  const clean = String(body || '').replace(MARK_RE, '').trim();
-  return (clean ? clean + '\n' : '') + marker(day, key);
+// Which reminder belongs to which checklist item is kept in a small file on this Mac
+// (id -> {day, key}), so nothing technical shows up in the reminders themselves.
+const LINKS_FILE = () => path.join(STATE_DIR, 'links.json');
+function loadLinks() { try { return JSON.parse(fs.readFileSync(LINKS_FILE(), 'utf8')); } catch (e) { return {}; } }
+function saveLinks(l) {
+  const cutoff = localDay(new Date(Date.now() - 21 * 86400000));
+  for (const id of Object.keys(l)) if (!l[id].day || l[id].day < cutoff) delete l[id];   // forget links older than three weeks
+  fs.mkdirSync(STATE_DIR, { recursive: true });
+  fs.writeFileSync(LINKS_FILE() + '.tmp', JSON.stringify(l)); fs.renameSync(LINKS_FILE() + '.tmp', LINKS_FILE());
 }
+const stripMarker = (body) => String(body || '').replace(MARK_RE, '').trim();
+
 function slim(r) {
   return { id: r.id, title: r.name, list: r.list, notes: String(r.body || '').replace(MARK_RE, '').trim() || undefined, completed: r.completed,
     remind_at: r.remindMeDate || undefined, due: r.dueDate || undefined, completed_at: r.completionDate || undefined, created_at: r.creationDate };
@@ -151,11 +158,22 @@ async function syncChecklistUnlocked(a) {
   const today = localDay(new Date());
 
   let rems = await call({ op: 'read', list: listName });
+  const links = loadLinks();
+  // Move tags written by earlier versions out of the notes and into the links file.
+  for (const r of rems) {
+    const m = MARK_RE.exec(r.body || '');
+    if (!m) continue;
+    if (!links[r.id]) links[r.id] = { day: m[1], key: m[2] };
+    const clean = stripMarker(r.body);
+    await call({ op: 'update', id: r.id, notes: clean });
+    r.body = clean;
+  }
+  const linkOf = (r) => links[r.id];
   // Clean up duplicates: two reminders carrying the same tag for this day are copies of one item.
   // Keep the one the checklist already points at (or the oldest) and delete the identical extras.
   const linked = new Set(items.map(i => i.reminder_id).filter(Boolean));
   const groups = new Map();
-  for (const r of rems) { const m = MARK_RE.exec(r.body || ''); if (m && m[1] === day) { const k = m[2]; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); } }
+  for (const r of rems) { const l = linkOf(r); if (l && l.day === day) { if (!groups.has(l.key)) groups.set(l.key, []); groups.get(l.key).push(r); } }
   const dropped = new Set();
   for (const [, g] of groups) {
     if (g.length < 2) continue;
@@ -165,14 +183,14 @@ async function syncChecklistUnlocked(a) {
       if (norm(extra.name) !== norm(keep.name)) continue;   // only exact copies
       if (extra.completed && !keep.completed) { await call({ op: 'update', id: keep.id, completed: true }); keep.completed = true; }
       await call({ op: 'delete', id: extra.id });
-      dropped.add(extra.id);
+      dropped.add(extra.id); delete links[extra.id];
       actions.push(`removed a duplicate of "${keep.name}" in Reminders`);
     }
   }
   if (dropped.size) rems = rems.filter(r => !dropped.has(r.id));
   const used = new Set();
   const byMark = new Map();
-  for (const r of rems) { const m = MARK_RE.exec(r.body || ''); if (m && m[1] === day && !byMark.has(m[2])) byMark.set(m[2], r); }
+  for (const r of rems) { const l = linkOf(r); if (l && l.day === day && !byMark.has(l.key)) byMark.set(l.key, r); }
 
   for (const it of items) {
     if (!it.key || !it.text) continue;
@@ -187,8 +205,8 @@ async function syncChecklistUnlocked(a) {
     }
     if (!r) {
       // adopt an unmarked reminder with the same title made that day, instead of creating a duplicate
-      r = rems.find(x => !used.has(x.id) && !MARK_RE.test(x.body || '') && norm(x.name) === norm(it.text) && localDay(x.creationDate) === day);
-      if (r) { await call({ op: 'update', id: r.id, notes: withMarker(r.body, day, it.key) }); actions.push(`linked existing reminder "${it.text}"`); }
+      r = rems.find(x => !used.has(x.id) && !linkOf(x) && norm(x.name) === norm(it.text) && localDay(x.creationDate) === day);
+      if (r) { links[r.id] = { day, key: it.key }; actions.push(`linked existing reminder "${it.text}"`); }
     }
     if (!r) {
       if (!create) continue;
@@ -197,12 +215,13 @@ async function syncChecklistUnlocked(a) {
         const t = new Date(`${day}T${it.alert}:00`);
         if (t > new Date()) remindAt = `${day}T${it.alert}:00`;
       }
-      const res = await call({ op: 'add', list: listName, title: it.text, notes: marker(day, it.key), remindAt, completed: !!it.done });
+      const res = await call({ op: 'add', list: listName, title: it.text, remindAt, completed: !!it.done });
+      links[res.id] = { day, key: it.key };
       it.reminder_id = res.id; used.add(res.id);
       actions.push(`created reminder "${it.text}"${remindAt ? ' with alert ' + it.alert : ''}${it.done ? ' (already done)' : ''}`);
       continue;
     }
-    used.add(r.id); it.reminder_id = r.id;
+    used.add(r.id); it.reminder_id = r.id; links[r.id] = { day, key: it.key };
     const p = !!it.done, q = !!r.completed;
     if (p === q) continue;
     const prev = last[it.key] && typeof last[it.key].done === 'boolean' ? last[it.key].done : undefined;
@@ -216,17 +235,18 @@ async function syncChecklistUnlocked(a) {
 
   if (doImport) {
     for (const r of rems) {
-      if (used.has(r.id) || MARK_RE.test(r.body || '')) continue;
+      if (used.has(r.id) || linkOf(r)) continue;
       if (localDay(r.creationDate) !== day) continue;   // only reminders added to the list that day
       if (items.some(x => norm(x.text) === norm(r.name))) continue;
       const key = 'r' + String(r.id).replace(/[^A-Za-z0-9]/g, '').slice(-10);
-      await call({ op: 'update', id: r.id, notes: withMarker(r.body, day, key) });
+      links[r.id] = { day, key };
       items.push({ key, text: r.name, done: !!r.completed, source: 'reminders', reminder_id: r.id });
       actions.push(`added "${r.name}" from Reminders to the checklist`);
     }
   }
 
   for (let i = items.length - 1; i >= 0; i--) if (items[i]._removed) items.splice(i, 1);
+  saveLinks(links);
   const lastOut = {};
   for (const it of items) if (it.key) lastOut[it.key] = { done: !!it.done };
   return { day, list: listName, items, last_synced: lastOut, synced_at: new Date().toISOString(),
