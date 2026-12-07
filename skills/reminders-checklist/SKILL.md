@@ -13,4 +13,7 @@ The Reminders Sync tools talk to the Reminders app on this Mac. iCloud carries e
 - For reminders outside the daily checklist, use `search_reminders`, `get_reminders`, `add_reminder`, `update_reminder` and `set_reminder_completed`.
 - Prefer completing a reminder over deleting it. Only call `delete_reminder` when the person asked for deletion, and confirm first.
 - Never target a smart list (Today, Scheduled, All, Flagged, Completed, Assigned to Me): apps can't write to them. If a tool reports a smart-list error, explain that and suggest a regular list.
-- If a tool says macOS blocked access, tell the person to allow Claude under System Settings > Privacy & Security > Automation (and > Reminders).
+- Checklist items with `source: "mail"` (or `from_mail`) are emails waiting on a reply. They tick themselves when the person replies or archives the message; ticking one by hand means they've dealt with it.
+- For "which emails do I owe replies to", call `inbox_needs_reply`. If it says the inbox setting is off, tell them where to turn it on (the extension's settings in Claude Desktop) rather than reading their mail another way.
+- If a sync result has a `stall` line, pass it on: it says when the sync stopped and why (Mac asleep, or Claude not running). `sync_status` shows the last one.
+- If a tool says macOS blocked access, tell the person to allow Claude under System Settings > Privacy & Security > Automation (and > Reminders). For mail, the switch is Mail under Automation.

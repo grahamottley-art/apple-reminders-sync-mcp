@@ -2,9 +2,9 @@
   "manifest_version": "0.2",
   "name": "apple-reminders-sync",
   "display_name": "Apple Reminders Sync",
-  "version": "1.3.0",
-  "description": "Two-way sync between Claude and Apple Reminders on your Mac. Tick a task on your iPhone and Claude sees it; Claude adds a task and your phone reminds you.",
-  "long_description": "Apple Reminders Sync connects Claude to the Reminders app on your Mac and keeps a daily checklist in sync with a Reminders list in both directions. Ticks made on iPhone, iPad, Apple Watch or Mac flow back to Claude, and items Claude adds show up as reminders with alerts. It syncs in the background as often as every minute while Claude is open, carries unfinished items to the next day, and refuses smart lists such as Today, the most common reason Reminders automations silently fail. Everything runs locally through macOS automation: no account, no cloud service, no API keys, and no dependencies to install.",
+  "version": "1.4.0",
+  "description": "Two-way sync between Claude and Apple Reminders on your Mac. Tick a task on your iPhone and Claude sees it; Claude adds a task and your phone reminds you. Optionally turns mail that needs a reply into reminders.",
+  "long_description": "Apple Reminders Sync connects Claude to the Reminders app on your Mac and keeps a daily checklist in sync with a Reminders list in both directions. Ticks made on iPhone, iPad, Apple Watch or Mac flow back to Claude, and items Claude adds show up as reminders with alerts. It syncs in the background as often as every minute while Claude is open, carries unfinished items to the next day, and refuses smart lists such as Today, the most common reason Reminders automations silently fail. Optionally, it reads Apple Mail and turns mail that needs a reply into reminders and checklist items, then ticks them off when you reply or archive the message. Everything runs locally through macOS automation: no account, no cloud service, no API keys, and no dependencies to install.",
   "author": {
     "name": "Graham Ottley",
     "url": "https://github.com/grahamottley-art"
@@ -28,7 +28,11 @@
       "env": {
         "DEFAULT_LIST": "${user_config.list_name}",
         "SYNC_INTERVAL_MINUTES": "${user_config.sync_interval_minutes}",
-        "CARRY_OVER_UNDONE": "${user_config.carry_over_undone}"
+        "CARRY_OVER_UNDONE": "${user_config.carry_over_undone}",
+        "INBOX_ENABLED": "${user_config.inbox_enabled}",
+        "INBOX_RULE": "${user_config.inbox_rule}",
+        "MAIL_ACCOUNT": "${user_config.mail_account}",
+        "INBOX_LOOKBACK_DAYS": "${user_config.inbox_lookback_days}"
       }
     }
   },
@@ -82,6 +86,14 @@
       "description": "Delete a reminder"
     },
     {
+      "name": "inbox_needs_reply",
+      "description": "List Apple Mail that needs a reply (read only)"
+    },
+    {
+      "name": "sync_status",
+      "description": "When the sync last ran, and why it stalled if it did"
+    },
+    {
       "name": "sync_checklist",
       "description": "Two-way sync of any checklist you keep elsewhere with a Reminders list"
     },
@@ -113,6 +125,36 @@
       "description": "Keep items you didn't finish on the next day's checklist.",
       "default": true,
       "required": false
+    },
+    "inbox_enabled": {
+      "type": "boolean",
+      "title": "Turn mail that needs a reply into reminders",
+      "description": "Reads Apple Mail on this Mac and adds a \"Reply to ...\" reminder for mail that needs an answer. The reminder ticks itself when you reply or archive the message. Off by default. Apple Mail must be open for new mail to be checked.",
+      "default": false,
+      "required": false
+    },
+    "inbox_rule": {
+      "type": "string",
+      "title": "Which mail needs a reply",
+      "description": "Which mail counts. unread-known (default): unread mail from people you've written to before. unreplied-known: any mail from those people you haven't replied to, read or not. unreplied-any: anything you haven't replied to. Newsletters, mailing lists and no-reply senders are always left out.",
+      "default": "unread-known",
+      "required": false
+    },
+    "mail_account": {
+      "type": "string",
+      "title": "Mail account to check (optional)",
+      "description": "The account's name as Apple Mail shows it, for example Google. Leave blank to check every account.",
+      "default": "",
+      "required": false
+    },
+    "inbox_lookback_days": {
+      "type": "number",
+      "title": "Look back (days)",
+      "description": "Only mail received in the last this-many days becomes a reminder. 1 to 14.",
+      "default": 3,
+      "min": 1,
+      "max": 14,
+      "required": false
     }
   },
   "compatibility": {
@@ -135,7 +177,10 @@
     "two-way sync",
     "productivity",
     "mcp",
-    "claude"
+    "claude",
+    "apple mail",
+    "email",
+    "inbox"
   ],
   "license": "MIT",
   "privacy_policies": [
