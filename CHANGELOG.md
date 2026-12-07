@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.4.1
+- Mail from reminder and receipt services, system senders ("... Portal", "Notifications") and subjects like "appointment reminder" or "your receipt" no longer count as needing a reply.
+
 ## 1.4.0
 - New, optional: mail that needs a reply becomes a reminder and a checklist item ("Reply to Maya Ortiz: Saturday plans"), with a link that opens the message in Apple Mail. It ticks itself when you reply (from Mail or any other app), or archive or delete the message. Turn it on with the new setting "Turn mail that needs a reply into reminders".
 - Pick which mail counts: unread mail from people you've written to (default), any unanswered mail from them, or any unanswered mail. Newsletters, mailing lists and no-reply senders are left out. You can also limit it to one Mail account and set how many days back to look.
