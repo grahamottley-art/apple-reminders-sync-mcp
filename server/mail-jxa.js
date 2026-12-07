@@ -63,7 +63,9 @@ function run(argv) {
         // Mailing lists, newsletters and automatic mail carry these headers; people writing to you don't.
         try {
           var h = ms[j].allHeaders() || '';
-          o.bulk = /^(list-unsubscribe|list-id|precedence:\s*(bulk|list|junk|auto_reply)|auto-submitted:\s*auto)/im.test(h);
+          // Also catch transactional senders (reminders, receipts, alerts): they go out through mail
+          // services that stamp their own headers, even when they leave out the list headers above.
+          o.bulk = /^(list-unsubscribe|list-id|precedence:\s*(bulk|list|junk|auto_reply)|auto-submitted:\s*auto|x-auto-response-suppress|feedback-id|x-ses-outgoing|x-mailgun-|x-sg-eid|x-sg-id|x-postmark|x-pm-message-id|x-mandrill|x-mc-user|x-mailchimp|x-campaign|x-sfmc|x-mailer:\s*(sendgrid|mailgun|mailchimp|postmark|amazon ses|hubspot))/im.test(h);
         } catch (e) { /* headers unavailable: leave as not bulk */ }
       }
       out.inbox.push(o);

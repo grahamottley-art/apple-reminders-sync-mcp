@@ -171,3 +171,15 @@ test('helpers: subjects, senders and the reply rules', () => {
   const g = inbox.explainGap(Date.parse('2026-01-01T00:00:00Z'), Date.parse('2026-01-01T05:00:00Z'), '');
   assert.match(g.text, /Mac was awake/);
 });
+
+test('automated reminders and receipts from known senders are not "needs reply"', () => {
+  const inbox = require('../server/inbox.js');
+  const known = new Set(['provider@practice.example', 'sam@example.com']);
+  const msgs = [
+    { messageId: 'a1', sender: 'Riverside Client Portal <provider@practice.example>', subject: 'Video appointment reminder for Tuesday', read: false },
+    { messageId: 'a2', sender: 'Sam Lee <sam@example.com>', subject: 'Your receipt from the hardware store', read: false },
+    { messageId: 'a3', sender: 'Sam Lee <sam@example.com>', subject: 'Saturday plans?', read: false },
+  ];
+  const out = inbox.needsReply(msgs, { rule: 'unread-known', known });
+  assert.deepEqual(out.map(m => m.messageId), ['a3']);
+});

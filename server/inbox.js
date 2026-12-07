@@ -33,17 +33,21 @@ function titleFor(name, address, subject) {
   return t.length > 110 ? t.slice(0, 109).trimEnd() + '…' : t;
 }
 
-function isAutomatic(address) {
+// Senders that name themselves as a system, and subjects that only a system sends.
+const AUTO_NAME = /\b(portal|notifications?|alerts?|no.?reply|automated|mailer|system|support team|customer service)\b/i;
+const AUTO_SUBJECT = /\b(appointment reminder|reminder:|your (order|receipt|invoice|statement|password|verification|account|subscription|appointment)|verification code|security code|sign-?in|receipt|has shipped|out for delivery)\b/i;
+
+function isAutomatic(address, name, subject) {
   const local = String(address || '').split('@')[0];
-  return AUTO_LOCAL.test(local);
+  return AUTO_LOCAL.test(local) || AUTO_NAME.test(String(name || '')) || AUTO_SUBJECT.test(String(subject || ''));
 }
 
 // msgs: inbox rows from the Mail scan. me, known: Sets of lowercase addresses.
 function needsReply(msgs, { rule = 'unread-known', me = new Set(), known = new Set() } = {}) {
   return (msgs || []).filter(m => {
     if (!m || !m.messageId || m.replied || m.bulk) return false;
-    const a = addressOf(m.sender);
-    if (!a || me.has(a) || isAutomatic(a)) return false;
+    const { address: a, name } = parseSender(m.sender);
+    if (!a || me.has(a) || isAutomatic(a, name, m.subject)) return false;
     if (rule === 'unread-known') return !m.read && known.has(a);
     if (rule === 'unreplied-known') return known.has(a);
     return true;   // unreplied-any
