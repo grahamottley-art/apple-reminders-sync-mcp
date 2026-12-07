@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
 
-const VERSION = '1.3.0';
+const VERSION = '1.4.1';
 const SMART_LISTS = ['today', 'scheduled', 'all', 'flagged', 'completed', 'assigned to me'];
 const cfg = (v) => String(v || '').trim().replace(/^\$\{.*\}$/, '');
 const DEFAULT_LIST = cfg(process.env.DEFAULT_LIST) || 'Claude';
@@ -19,22 +19,33 @@ const CARRY_OVER = cfg(process.env.CARRY_OVER_UNDONE) !== 'false';
 const STATE_DIR = cfg(process.env.STATE_DIR) || path.join(require('os').homedir(), 'Library', 'Application Support', 'apple-reminders-sync');
 const STATE_FILE = path.join(STATE_DIR, 'checklist.json');
 const JXA_FILE = path.join(__dirname, 'jxa.js');
+const MAIL_JXA_FILE = path.join(__dirname, 'mail-jxa.js');
 const FAKE = process.env.REMINDERS_FAKE_FILE;
+const inbox = require('./inbox.js');
+// Inbox: turn mail that needs a reply into reminders and checklist items. Off unless turned on at setup.
+const INBOX_ON = cfg(process.env.INBOX_ENABLED) === 'true';
+const INBOX_RULE = inbox.RULES.includes(cfg(process.env.INBOX_RULE)) ? cfg(process.env.INBOX_RULE) : 'unread-known';
+const MAIL_ACCOUNT = cfg(process.env.MAIL_ACCOUNT);
+const INBOX_DAYS = (() => { const n = Number(cfg(process.env.INBOX_LOOKBACK_DAYS)); return isFinite(n) && n >= 1 ? Math.min(14, Math.round(n)) : 3; })();
+const MAIL_FILE = () => path.join(STATE_DIR, 'mail.json');
+const RUNS_FILE = () => path.join(STATE_DIR, 'runs.json');
+// A gap longer than this between syncs gets an explanation (Mac asleep, or Claude not running).
+const GAP_MINUTES = Math.max(90, SYNC_MINUTES * 3);
 
 // ---------- backend ----------
-function realCall(req) {
+function realCall(req, file = JXA_FILE, app = 'Reminders') {
   return new Promise((resolve, reject) => {
-    execFile('/usr/bin/osascript', ['-l', 'JavaScript', JXA_FILE, JSON.stringify(req)],
+    execFile('/usr/bin/osascript', ['-l', 'JavaScript', file, JSON.stringify(req)],
       { timeout: 90000, maxBuffer: 20 * 1024 * 1024 }, (err, stdout, stderr) => {
         if (err) {
           const msg = String(stderr || err.message || err);
           if (/-1743|not allowed|Not authorized/i.test(msg)) {
-            return reject(new Error('macOS blocked access to Reminders. Open System Settings > Privacy & Security > Automation (and > Reminders), allow Claude to control Reminders, then try again.'));
+            return reject(new Error(`macOS blocked access to ${app}. Open System Settings > Privacy & Security > Automation, find Claude and turn on ${app}, then try again.`));
           }
           const why = err.killed ? ' (timed out)' : err.signal ? ' (signal ' + err.signal + ')' : err.code !== undefined ? ' (exit ' + err.code + ')' : '';
-          return reject(new Error((String(stderr || '').trim() || 'Reminders did not answer' + why).slice(0, 500)));
+          return reject(new Error((String(stderr || '').trim() || app + ' did not answer' + why).slice(0, 500)));
         }
-        try { resolve(JSON.parse(stdout)); } catch (e) { reject(new Error('Unexpected reply from Reminders: ' + stdout.slice(0, 200))); }
+        try { resolve(JSON.parse(stdout)); } catch (e) { reject(new Error(`Unexpected reply from ${app}: ` + stdout.slice(0, 200))); }
       });
   });
 }
@@ -73,11 +84,23 @@ function fakeCall(req) {
       r.modificationDate = now; save(); return { id: r.id, name: r.name, completed: r.completed };
     }
     case 'delete': { const [k, i] = find(req.id); const [r] = db.lists[k].splice(i, 1); save(); return { id: r.id, name: r.name, deleted: true }; }
+    case 'mail_scan': {   // stands in for mail-jxa.js: db.mail = { running, me, inbox: [...], sent: [...] }
+      const m = db.mail || { running: false };
+      if (m.running === false) return { running: false };
+      const acct = (x) => !req.account || String(x.account || '').toLowerCase() === req.account.toLowerCase();
+      const box = (m.inbox || []).filter(acct);
+      const track = {};
+      for (const id of req.track || []) { const f = box.find(x => x.messageId === id); track[id] = { found: !!f, replied: !!(f && f.replied) }; }
+      return { running: true, accounts: [], me: m.me || [], notes: [], track,
+        inbox: box.filter(x => Date.parse(x.dateReceived) > Date.parse(req.since)),
+        sent: (m.sent || []).filter(x => Date.parse(x.dateSent) > Date.parse(req.sentSince)) };
+    }
   }
   throw new Error('Unknown op ' + req.op);
 }
 
 const call = (req) => FAKE ? Promise.resolve().then(() => fakeCall(req)) : realCall(req);
+const callMail = (req) => FAKE ? Promise.resolve().then(() => fakeCall(req)) : realCall(req, MAIL_JXA_FILE, 'Mail');
 
 // ---------- helpers ----------
 // Each synced reminder carries a small marker in its notes so it can be matched to its checklist item.
@@ -142,6 +165,124 @@ async function withLock(fn) {
   try { return await fn(); } finally { lockDepth = 0; try { fs.unlinkSync(LOCK_FILE); } catch (e) { /* already gone */ } }
 }
 
+// ---------- inbox: mail that needs a reply ----------
+// mail.json on this Mac keeps the messages being followed: messageId -> {key, text, address, subject, received, link, ...}.
+// Only sender, subject, date and Message-ID are stored; never message bodies.
+const readJson = (f, dflt) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return dflt; } };
+const writeJson = (f, v) => { fs.mkdirSync(STATE_DIR, { recursive: true }); fs.writeFileSync(f + '.tmp', JSON.stringify(v)); fs.renameSync(f + '.tmp', f); };
+const loadMail = () => { const m = readJson(MAIL_FILE(), {}); m.tracked = m.tracked || {}; return m; };
+function saveMail(m) {
+  const cutoff = Date.now() - 30 * 86400000;
+  for (const [id, t] of Object.entries(m.tracked)) if ((Date.parse(t.received) || 0) < cutoff) delete m.tracked[id];
+  writeJson(MAIL_FILE(), m);
+}
+const iso = (ms) => new Date(ms).toISOString();
+
+// Ask Apple Mail what's new. Throttled to the sync interval (at least 2 minutes) unless force is set.
+async function scanMail(store, force) {
+  const now = Date.now();
+  const every = Math.max(2, SYNC_MINUTES || 0) * 60000 - 5000;
+  if (!force && store.last_scan_at && now - Date.parse(store.last_scan_at) < every) return { skipped: true };
+  const knownStale = !store.known || !store.known.at || now - Date.parse(store.known.at) > 6 * 3600000;
+  const open = Object.entries(store.tracked).filter(([, t]) => !t.closed);
+  const oldest = open.reduce((m, [, t]) => Math.min(m, Date.parse(t.received) || now), now - INBOX_DAYS * 86400000);
+  const req = { op: 'mail_scan', since: iso(now - INBOX_DAYS * 86400000), account: MAIL_ACCOUNT, max: 60,
+    sentSince: iso(knownStale ? now - 180 * 86400000 : Math.max(oldest, now - 15 * 86400000)),
+    sentMax: knownStale ? 800 : 300, track: open.map(([id]) => id).slice(0, 60) };
+  const res = await callMail(req);
+  store.last_scan_at = iso(now);
+  if (!res.running) return { not_running: true };
+  const sentTo = [];
+  for (const s of res.sent || []) for (const x of s.to || []) { const a = inbox.addressOf(x); if (a) sentTo.push(a); }
+  const known = new Set(knownStale ? [] : (store.known.addrs || []));
+  for (const a of sentTo) known.add(a);
+  store.known = { at: knownStale ? iso(now) : store.known.at, addrs: [...known].slice(-3000) };
+  return res;
+}
+
+// Before the Reminders sync: follow new mail that needs a reply, notice replies, and put open ones on the checklist.
+async function mailBefore(items, actions, store, force) {
+  const info = { rule: INBOX_RULE, added: 0, closed: 0 };
+  let scan = null;
+  try { scan = await scanMail(store, force); }
+  catch (e) { info.error = 'Mail not checked: ' + String(e.message || e).slice(0, 200); }
+  if (scan && scan.not_running) info.note = 'Apple Mail is closed, so new mail wasn\'t checked. Open Mail on this Mac to include it.';
+  if (scan && scan.running) {
+    info.checked_at = store.last_scan_at;
+    if (scan.notes && scan.notes.length) info.note = scan.notes.join('. ');
+    const me = new Set((scan.me || []).map(a => String(a).toLowerCase()));
+    const known = new Set((store.known && store.known.addrs) || []);
+    for (const m of inbox.needsReply(scan.inbox, { rule: INBOX_RULE, me, known })) {
+      const id = inbox.cleanId(m.messageId);
+      if (store.tracked[id]) continue;
+      const { name, address } = inbox.parseSender(m.sender);
+      // One reminder per conversation: a second message in the same thread doesn't add another.
+      if (Object.values(store.tracked).some(t => !t.closed && t.address === address && inbox.normSubject(t.subject) === inbox.normSubject(m.subject))) continue;
+      store.tracked[id] = { key: inbox.keyFor(id), text: inbox.titleFor(name, address, m.subject), name, address,
+        subject: String(m.subject || ''), received: m.dateReceived ? new Date(m.dateReceived).toISOString() : iso(Date.now()),
+        account: m.account, link: inbox.mailLink(id), added_at: iso(Date.now()) };
+      info.added++;
+    }
+    const byId = new Map((scan.inbox || []).map(m => [inbox.cleanId(m.messageId), m]));
+    for (const [id, t] of Object.entries(store.tracked)) {
+      if (t.closed) continue;
+      const tr = scan.track && scan.track[id];
+      if ((tr && tr.replied) || (byId.get(id) && byId.get(id).replied) || inbox.repliedBySent(t, scan.sent)) t.closed = 'replied';
+      else if (tr && tr.found === false) t.closed = 'archived';
+      if (t.closed) { t.closed_at = iso(Date.now()); info.closed++; }
+    }
+  }
+  for (const t of Object.values(store.tracked)) {
+    const it = items.find(x => x.key === t.key);
+    if (t.closed && t.closed !== 'removed' && !t.closed_applied) {
+      t.closed_applied = true;
+      const why = t.closed === 'replied' ? 'you replied' : 'no longer in your inbox';
+      if (it && !it.done) { it.done = true; actions.push(`ticked "${t.text}" (${why})`); }
+      else if (!it && t.reminder_id && !t.done) {
+        // Not on this checklist (a new day, say): tick the reminder itself.
+        try { await call({ op: 'update', id: t.reminder_id, completed: true }); actions.push(`ticked "${t.text}" in Reminders (${why})`); }
+        catch (e) { /* the reminder is gone; nothing to tick */ }
+      }
+      continue;
+    }
+    if (!t.closed && !t.done && !it) {
+      items.push({ key: t.key, text: t.text, done: false, source: 'mail', reminder_id: t.reminder_id, mail_link: t.link });
+      if (!t.reminder_id) actions.push(`added "${t.text}" from Mail`);
+    }
+  }
+  return info;
+}
+
+// After the Reminders sync: remember each reminder, and whether it was ticked or deleted.
+function mailAfter(items, removedKeys, store, info) {
+  for (const t of Object.values(store.tracked)) {
+    const it = items.find(x => x.key === t.key);
+    if (it) { t.reminder_id = it.reminder_id; t.done = !!it.done; }
+    else if (removedKeys.has(t.key) && !t.closed) { t.closed = 'removed'; t.closed_at = iso(Date.now()); }
+  }
+  info.waiting = Object.values(store.tracked).filter(t => !t.closed && !t.done).length;
+  saveMail(store);
+}
+
+// ---------- noticing a stalled sync ----------
+function readPmsetLog() {
+  if (FAKE) { try { return Promise.resolve(fs.readFileSync(process.env.PMSET_LOG_FILE, 'utf8')); } catch (e) { return Promise.resolve(null); } }
+  return new Promise((resolve) => execFile('/usr/bin/pmset', ['-g', 'log'], { timeout: 30000, maxBuffer: 80 * 1024 * 1024 },
+    (err, stdout) => resolve(err ? null : String(stdout))));
+}
+async function noteRun() {
+  const runs = readJson(RUNS_FILE(), {});
+  const now = Date.now(), prev = Date.parse(runs.last_sync_at || '');
+  let stall;
+  if (prev && now - prev > GAP_MINUTES * 60000) {
+    stall = inbox.explainGap(prev, now, await readPmsetLog());
+    runs.last_gap = stall;
+  }
+  runs.last_sync_at = iso(now);
+  writeJson(RUNS_FILE(), runs);
+  return stall;
+}
+
 // ---------- the two-way sync ----------
 // items: a checklist [{key,text,done,alert?,reminder_id?}]; last_synced: {key:{done}} returned by the previous run.
 // Per item: whichever side changed since the last sync wins; with no history, a tick on either side wins.
@@ -156,6 +297,10 @@ async function syncChecklistUnlocked(a) {
   const doImport = a.import_new !== false;
   const actions = [];
   const today = localDay(new Date());
+  const withMail = day === today && (a.include_mail !== undefined ? !!a.include_mail : INBOX_ON);
+  const mailStore = withMail ? loadMail() : null;
+  const mailInfo = withMail ? await mailBefore(items, actions, mailStore, !!a.check_mail_now) : undefined;
+  const stall = day === today ? await noteRun() : undefined;
 
   let rems = await call({ op: 'read', list: listName });
   const links = loadLinks();
@@ -215,7 +360,7 @@ async function syncChecklistUnlocked(a) {
         const t = new Date(`${day}T${it.alert}:00`);
         if (t > new Date()) remindAt = `${day}T${it.alert}:00`;
       }
-      const res = await call({ op: 'add', list: listName, title: it.text, remindAt, completed: !!it.done });
+      const res = await call({ op: 'add', list: listName, title: it.text, notes: it.mail_link || undefined, remindAt, completed: !!it.done });
       links[res.id] = { day, key: it.key };
       it.reminder_id = res.id; used.add(res.id);
       actions.push(`created reminder "${it.text}"${remindAt ? ' with alert ' + it.alert : ''}${it.done ? ' (already done)' : ''}`);
@@ -245,12 +390,15 @@ async function syncChecklistUnlocked(a) {
     }
   }
 
-  for (let i = items.length - 1; i >= 0; i--) if (items[i]._removed) items.splice(i, 1);
+  const removedKeys = new Set();
+  for (let i = items.length - 1; i >= 0; i--) if (items[i]._removed) { removedKeys.add(items[i].key); items.splice(i, 1); }
   saveLinks(links);
+  if (withMail) mailAfter(items, removedKeys, mailStore, mailInfo);
   const lastOut = {};
   for (const it of items) if (it.key) lastOut[it.key] = { done: !!it.done };
   return { day, list: listName, items, last_synced: lastOut, synced_at: new Date().toISOString(),
     note: day !== today ? `${day} is not today (${today}) on this Mac.` : undefined,
+    mail: mailInfo, stall: stall ? stall.text : undefined,
     actions, summary: actions.length ? `${actions.length} change(s)` : 'Already in sync' };
 }
 
@@ -290,7 +438,8 @@ async function editLocal(fn) {
   try { return await syncLocal(); }
   catch (e) { return { day: s.day, items: s.items, warning: 'Saved, but could not reach Reminders yet: ' + (e.message || e) }; }
 }
-const view = (r) => ({ day: r.day, list: DEFAULT_LIST, items: (r.items || []).map(i => ({ key: i.key, text: i.text, done: !!i.done, alert: i.alert, carried_from: i.carried_from, from_reminders: i.source === 'reminders' || undefined })),
+const view = (r) => ({ day: r.day, list: DEFAULT_LIST, items: (r.items || []).map(i => ({ key: i.key, text: i.text, done: !!i.done, alert: i.alert, carried_from: i.carried_from, from_reminders: i.source === 'reminders' || undefined, from_mail: i.source === 'mail' || undefined })),
+  mail: r.mail, stall: r.stall,
   actions: r.actions && r.actions.length ? r.actions : undefined, warning: r.warning, background_sync: SYNC_MINUTES > 0 ? `every ${SYNC_MINUTES} min` : 'off' });
 
 // ---------- MCP tools ----------
@@ -302,8 +451,10 @@ const SYNC_SCHEMA = { type: 'object', required: ['day', 'items'], properties: {
     alert: { type: 'string', description: 'Optional HH:MM 24-hour local time for a Reminders alert' }, reminder_id: { type: 'string' }, source: { type: 'string' } } } },
   last_synced: { type: 'object', description: 'The last_synced map returned by the previous sync for this day ({} the first time)' },
   create_missing: { type: 'boolean', description: 'Create reminders for checklist items that have none (default true)' },
-  import_new: { type: 'boolean', description: 'Bring reminders added to the list that day onto the checklist (default true)' } } };
-const SYNC_DESC = 'Two-way sync between a checklist (a to-do list kept in a Claude page, doc, note or file) and an Apple Reminders list. Creates missing reminders, carries ticks both ways (the side that changed since the last sync wins), and imports reminders added on iPhone, iPad or Mac that day. Store the returned items and last_synced and pass them back on the next run.';
+  import_new: { type: 'boolean', description: 'Bring reminders added to the list that day onto the checklist (default true)' },
+  include_mail: { type: 'boolean', description: 'Also bring in Apple Mail that needs a reply, and tick those items when you reply (default: on if the inbox setting is on; today only)' },
+  check_mail_now: { type: 'boolean', description: 'Check Mail on this run even if it was checked in the last few minutes' } } };
+const SYNC_DESC = 'Two-way sync between a checklist (a to-do list kept in a Claude page, doc, note or file) and an Apple Reminders list. Creates missing reminders, carries ticks both ways (the side that changed since the last sync wins), and imports reminders added on iPhone, iPad or Mac that day. With the inbox setting on, it also adds "Reply to ..." items for Apple Mail that needs a reply (source "mail") and ticks them once you reply. Store the returned items and last_synced and pass them back on the next run. If the result has a "stall" text, the sync hadn\'t run for a while; save it where the person will see it.';
 
 const TOOLS = [
   { name: 'list_reminder_lists', description: 'List the Apple Reminders lists on this Mac, with how many open reminders each has.',
@@ -394,6 +545,30 @@ const TOOLS = [
     } },
   { name: 'sync_checklist', description: SYNC_DESC, inputSchema: SYNC_SCHEMA,
     annotations: { title: 'Two-way checklist sync' }, run: syncChecklist },
+  { name: 'inbox_needs_reply', description: 'List Apple Mail that needs a reply under the inbox setting, and the mail already on the checklist that is still waiting. Reads only; adds nothing.',
+    inputSchema: { type: 'object', properties: {} }, annotations: { title: 'Mail that needs a reply', readOnlyHint: true },
+    run: async () => {
+      const store = loadMail();
+      const res = await scanMail({ ...store, tracked: { ...store.tracked } }, true);
+      if (res.not_running) return { note: 'Apple Mail is closed. Open it on this Mac and ask again.' };
+      const me = new Set((res.me || []).map(a => String(a).toLowerCase()));
+      const known = new Set([...((store.known && store.known.addrs) || []), ...(res.sent || []).flatMap(x => (x.to || []).map(inbox.addressOf))]);
+      const fresh = inbox.needsReply(res.inbox, { rule: INBOX_RULE, me, known }).map(m => {
+        const p = inbox.parseSender(m.sender);
+        return { from: p.name || p.address, address: p.address, subject: m.subject, received: m.dateReceived, link: inbox.mailLink(m.messageId), on_checklist: !!store.tracked[inbox.cleanId(m.messageId)] };
+      });
+      const waiting = Object.values(store.tracked).filter(t => !t.closed && !t.done).map(t => ({ text: t.text, received: t.received, link: t.link }));
+      return { rule: INBOX_RULE, inbox_setting: INBOX_ON ? 'on' : 'off', needs_reply: fresh, waiting_on_checklist: waiting, note: res.notes && res.notes.length ? res.notes.join('. ') : undefined };
+    } },
+  { name: 'sync_status', description: 'When the Reminders sync last ran, whether it stalled and why (Mac asleep or Claude not running), and the inbox settings.',
+    inputSchema: { type: 'object', properties: {} }, annotations: { title: 'Sync status', readOnlyHint: true },
+    run: async () => {
+      const runs = readJson(RUNS_FILE(), {}), m = loadMail();
+      return { version: VERSION, list: DEFAULT_LIST, background_sync: SYNC_MINUTES > 0 ? `every ${SYNC_MINUTES} min` : 'off',
+        last_sync_at: runs.last_sync_at, last_stall: runs.last_gap ? runs.last_gap.text : undefined,
+        inbox: { setting: INBOX_ON ? 'on' : 'off', rule: INBOX_RULE, account: MAIL_ACCOUNT || 'all accounts', lookback_days: INBOX_DAYS,
+          last_checked_at: m.last_scan_at, waiting: Object.values(m.tracked).filter(t => !t.closed && !t.done).length } };
+    } },
   { name: 'sync_daily_todo', description: 'Same as sync_checklist; kept so setups made with version 1.0 keep working.', inputSchema: SYNC_SCHEMA,
     annotations: { title: 'Two-way checklist sync (1.0 name)' }, run: syncChecklist },
 ];
@@ -407,7 +582,7 @@ async function handle(msg) {
     if (method === 'initialize') {
       return send({ jsonrpc: '2.0', id, result: { protocolVersion: (params && params.protocolVersion) || '2025-06-18',
         capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'apple-reminders-sync', version: VERSION },
-        instructions: `Reads and writes Apple Reminders on this Mac. Default list: "${DEFAULT_LIST}". Smart lists such as "Today" cannot be written to. To keep a checklist and Reminders in step, call sync_checklist and store the returned items and last_synced for the next run.` } });
+        instructions: `Reads and writes Apple Reminders on this Mac. Default list: "${DEFAULT_LIST}". Smart lists such as "Today" cannot be written to. To keep a checklist and Reminders in step, call sync_checklist and store the returned items and last_synced for the next run.${INBOX_ON ? ' The inbox setting is on: sync_checklist also adds "Reply to ..." items for Apple Mail that needs a reply and ticks them when the person replies.' : ''}` } });
     }
     if (method === 'ping') return send({ jsonrpc: '2.0', id, result: {} });
     if (method === 'tools/list') return send({ jsonrpc: '2.0', id, result: { tools: TOOLS.map(({ run, ...t }) => t) } });
@@ -437,7 +612,7 @@ if (!process.env.REMINDERS_NO_STDIO) {
   rl.on('line', (line) => { line = line.trim(); if (!line) return; let m; try { m = JSON.parse(line); } catch (e) { return; } handle(m); });
   rl.on('close', () => process.exit(0));
   process.stdin.resume();
-  process.stderr.write(`apple-reminders-sync ${VERSION} ready (list "${DEFAULT_LIST}", background sync ${SYNC_MINUTES > 0 ? 'every ' + SYNC_MINUTES + ' min' : 'off'})\n`);
+  process.stderr.write(`apple-reminders-sync ${VERSION} ready (list "${DEFAULT_LIST}", background sync ${SYNC_MINUTES > 0 ? 'every ' + SYNC_MINUTES + ' min' : 'off'}, inbox ${INBOX_ON ? INBOX_RULE : 'off'})\n`);
   try { checkList(DEFAULT_LIST); } catch (e) { process.stderr.write('Setup problem: ' + e.message + '\n'); }
   // Background sync runs only while the client app keeps this server running, and only once the checklist has been used.
   if (SYNC_MINUTES > 0) {
@@ -447,4 +622,4 @@ if (!process.env.REMINDERS_NO_STDIO) {
     setInterval(tick, Math.max(1, SYNC_MINUTES) * 60000).unref();
   }
 }
-module.exports = { syncChecklist, syncLocal, TOOLS, VERSION, _state: { loadState, rollDay, STATE_FILE } };
+module.exports = { syncChecklist, syncLocal, TOOLS, VERSION, _state: { loadState, rollDay, STATE_FILE, loadMail } };

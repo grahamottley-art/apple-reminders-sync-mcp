@@ -1,6 +1,6 @@
 {
   "name": "apple-reminders-sync-mcp",
-  "version": "1.3.0",
+  "version": "1.4.1",
   "mcpName": "io.github.grahamottley-art/apple-reminders-sync",
   "description": "Two-way sync between Claude and Apple Reminders on macOS: an MCP server and one-click Claude Desktop extension with background sync, smart-list protection and zero dependencies.",
   "main": "server/index.js",
@@ -39,7 +39,9 @@
     "todo",
     "checklist",
     "two-way-sync",
-    "productivity"
+    "productivity",
+    "apple-mail",
+    "inbox"
   ],
   "author": "Graham Ottley",
   "license": "MIT",

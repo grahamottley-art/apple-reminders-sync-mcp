@@ -8,7 +8,11 @@
       "env": {
         "DEFAULT_LIST": "${user_config.list_name}",
         "SYNC_INTERVAL_MINUTES": "${user_config.sync_interval_minutes}",
-        "CARRY_OVER_UNDONE": "${user_config.carry_over_undone}"
+        "CARRY_OVER_UNDONE": "${user_config.carry_over_undone}",
+        "INBOX_ENABLED": "${user_config.inbox_enabled}",
+        "INBOX_RULE": "${user_config.inbox_rule}",
+        "MAIL_ACCOUNT": "${user_config.mail_account}",
+        "INBOX_LOOKBACK_DAYS": "${user_config.inbox_lookback_days}"
       }
     }
   }

@@ -6,15 +6,17 @@
 <style>body{font:17px/1.6 system-ui,-apple-system,sans-serif;max-width:760px;margin:40px auto;padding:0 20px;color:#1d2523}h1,h2{color:#1f4d4a}</style>
 </head><body>
 <h1>Privacy Policy</h1>
-<p><b>Apple Reminders Sync</b> (the Claude Desktop extension and the "Reminders Sync" plugin). Effective December 3, 2026.</p>
+<p><b>Apple Reminders Sync</b> (the Claude Desktop extension and the "Reminders Sync" plugin). Effective December 7, 2026.</p>
 <h2>Data collection</h2>
 <p>The software runs entirely on your Mac. It reads and writes reminders in the Reminders app through macOS automation (<code>osascript</code>) only when Claude calls one of its tools or when its background sync runs. The author collects nothing: there is no server, account, analytics, telemetry or tracking.</p>
 <h2>Usage and storage</h2>
 <p>Reminder titles, notes, dates and completion status are passed to Claude only as the results of the tools Claude calls, and Claude handles them under your agreement with Anthropic. The daily checklist and its sync state are stored on your Mac at <code>~/Library/Application Support/apple-reminders-sync/checklist.json</code>. Which reminder belongs to which checklist item is kept beside it in <code>links.json</code>; nothing is added to your reminders.</p>
+<h2>Mail (only if you turn on the inbox setting)</h2>
+<p>With the setting "Turn mail that needs a reply into reminders" on, the software reads Apple Mail on your Mac through the same macOS automation, and only while Mail is open. It reads the sender, subject, date, read and replied status and Message-ID of recent inbox mail, the headers that mark newsletters and mailing lists, and the recipients and subjects of mail you've sent. It never reads message bodies and never changes, moves, marks or sends mail. The messages it follows and the addresses you've written to are stored on your Mac in <code>mail.json</code>; the time of the last sync is kept in <code>runs.json</code>. Sender names and subjects become reminder titles and reach Claude only as tool results. To explain a long gap between syncs, it reads your Mac's sleep log (<code>pmset -g log</code>) and keeps only the explanation.</p>
 <h2>Third-party sharing</h2>
 <p>The software sends no data to the author or to any third party. Your reminders sync between your devices through Apple's iCloud as they normally do.</p>
 <h2>Data retention</h2>
-<p>The checklist file keeps the current day's checklist; unfinished items carry over if you choose. Delete the file, or uninstall the extension or plugin, to remove it. Reminders stay in the Reminders app until you delete them there.</p>
+<p>The checklist file keeps the current day's checklist; unfinished items carry over if you choose. <code>mail.json</code> forgets messages after 30 days. Delete the folder, or uninstall the extension or plugin, to remove it. Reminders stay in the Reminders app until you delete them there.</p>
 <h2>Contact</h2>
 <p>Questions or requests: open an issue at <a href="https://github.com/grahamottley-art/apple-reminders-sync-mcp/issues">github.com/grahamottley-art/apple-reminders-sync-mcp/issues</a>.</p>
 <p><a href="./">Back to Apple Reminders Sync</a></p>

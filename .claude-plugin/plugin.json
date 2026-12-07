@@ -1,8 +1,8 @@
 {
   "name": "reminders-sync",
   "displayName": "Reminders Sync",
-  "version": "1.3.0",
-  "description": "Two-way sync between Claude and Apple Reminders on your Mac: a daily checklist that stays in step with a Reminders list, plus tools to read, add, search, edit and complete reminders. Runs locally on macOS.",
+  "version": "1.4.1",
+  "description": "Two-way sync between Claude and Apple Reminders on your Mac: a daily checklist that stays in step with a Reminders list, plus tools to read, add, search, edit and complete reminders. Runs locally on macOS. Optionally turns Apple Mail that needs a reply into reminders.",
   "author": {
     "name": "Graham Ottley",
     "url": "https://github.com/grahamottley-art"
@@ -44,6 +44,32 @@
       "title": "Carry unfinished items to the next day",
       "description": "Keep items you didn't finish on the next day's checklist.",
       "default": true
+    },
+    "inbox_enabled": {
+      "type": "boolean",
+      "title": "Turn mail that needs a reply into reminders",
+      "description": "Reads Apple Mail on this Mac and adds a \"Reply to ...\" reminder for mail that needs an answer; it ticks itself when you reply or archive. Off by default.",
+      "default": false
+    },
+    "inbox_rule": {
+      "type": "string",
+      "title": "Which mail needs a reply",
+      "description": "Which mail counts. unread-known (default): unread mail from people you've written to before. unreplied-known: any mail from those people you haven't replied to, read or not. unreplied-any: anything you haven't replied to. Newsletters, mailing lists and no-reply senders are always left out.",
+      "default": "unread-known"
+    },
+    "mail_account": {
+      "type": "string",
+      "title": "Mail account to check (optional)",
+      "description": "The account's name as Apple Mail shows it. Blank checks every account.",
+      "default": ""
+    },
+    "inbox_lookback_days": {
+      "type": "number",
+      "title": "Look back (days)",
+      "description": "Only mail from the last this-many days becomes a reminder. 1 to 14.",
+      "default": 3,
+      "min": 1,
+      "max": 14
     }
   },
   "network": {

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.1
+- Mail from reminder and receipt services, system senders ("... Portal", "Notifications") and subjects like "appointment reminder" or "your receipt" no longer count as needing a reply.
+
+## 1.4.0
+- New, optional: mail that needs a reply becomes a reminder and a checklist item ("Reply to Maya Ortiz: Saturday plans"), with a link that opens the message in Apple Mail. It ticks itself when you reply (from Mail or any other app), or archive or delete the message. Turn it on with the new setting "Turn mail that needs a reply into reminders".
+- Pick which mail counts: unread mail from people you've written to (default), any unanswered mail from them, or any unanswered mail. Newsletters, mailing lists and no-reply senders are left out. You can also limit it to one Mail account and set how many days back to look.
+- Reads Apple Mail on your Mac only while Mail is open, and changes nothing in it. No Google sign-in.
+- When the sync hasn't run for more than 90 minutes, the next result says so and why: your Mac was asleep (from its sleep log) or Claude wasn't running.
+- New tools: `inbox_needs_reply` (what's waiting on you, read only) and `sync_status` (last sync and last stall).
+
 ## 1.3.0
 - Reminders no longer show a technical tag in their notes. The link between each reminder and its checklist item is kept in a small file on your Mac instead.
 - Tags written by earlier versions are removed automatically on the next sync. Notes you write yourself are left alone.
