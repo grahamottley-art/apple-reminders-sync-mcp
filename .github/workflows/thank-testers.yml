@@ -1,0 +1,29 @@
+# When someone other than the maintainer opens an issue (a bug report, a test run or an idea),
+# reply once to thank them and ask whether anything else came up that the report didn't include.
+name: Thank testers
+on:
+  issues:
+    types: [opened]
+permissions:
+  issues: write
+jobs:
+  thank:
+    if: github.event.issue.user.login != github.repository_owner && github.event.issue.user.type != 'Bot'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Reply with a thank-you
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTHOR: ${{ github.event.issue.user.login }}
+          NUMBER: ${{ github.event.issue.number }}
+        run: |
+          cat > body.md <<EOF
+          Thank you, @${AUTHOR}, for taking the time to try Apple Reminders Sync and write this up. Reports like this are how it gets better.
+
+          I read every one and will reply here once I've looked into it. If it leads to a change, you'll be credited in the changelog and on the testers' update page.
+
+          While it's fresh: is there anything else you noticed, or any thoughts or suggestions so far, that didn't make it into this report? Small annoyances, things you expected it to do, anything at all. Add them as a comment here.
+
+          Graham
+          EOF
+          gh api "repos/${GITHUB_REPOSITORY}/issues/${NUMBER}/comments" -F body=@body.md

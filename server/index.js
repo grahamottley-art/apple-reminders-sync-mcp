@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
 
-const VERSION = '1.4.1';
+const VERSION = '1.4.2';
 const SMART_LISTS = ['today', 'scheduled', 'all', 'flagged', 'completed', 'assigned to me'];
 const cfg = (v) => String(v || '').trim().replace(/^\$\{.*\}$/, '');
 const DEFAULT_LIST = cfg(process.env.DEFAULT_LIST) || 'Claude';
@@ -43,7 +43,7 @@ function realCall(req, file = JXA_FILE, app = 'Reminders') {
             return reject(new Error(`macOS blocked access to ${app}. Open System Settings > Privacy & Security > Automation, find Claude and turn on ${app}, then try again.`));
           }
           const why = err.killed ? ' (timed out)' : err.signal ? ' (signal ' + err.signal + ')' : err.code !== undefined ? ' (exit ' + err.code + ')' : '';
-          return reject(new Error((String(stderr || '').trim() || app + ' did not answer' + why).slice(0, 500)));
+          return reject(new Error(plainError(String(stderr || '').trim(), app) || app + ' did not answer' + why));
         }
         try { resolve(JSON.parse(stdout)); } catch (e) { reject(new Error(`Unexpected reply from ${app}: ` + stdout.slice(0, 200))); }
       });
@@ -98,6 +98,41 @@ function fakeCall(req) {
   }
   throw new Error('Unknown op ' + req.op);
 }
+
+// Turn an osascript error into plain words, without the path to the extension on this Mac.
+function plainError(msg, app = 'Reminders') {
+  let m = String(msg || '').trim();
+  if (!m) return '';
+  if (/-1728|Can.t get object/i.test(m)) return `${app === 'Reminders' ? 'No reminder' : 'Nothing'} with that id. It may have been deleted, or the id is wrong; read the list again to get current ids.`;
+  if (/-1712|timed out/i.test(m)) return `${app} took too long to answer. Try again in a moment.`;
+  m = m.replace(/(?:\/[^\s:'"]+)+\.js:\s*/g, '')                 // the script path osascript puts in front
+       .replace(/(?:\/Users|\/private|\/var)\/[^\s:'"]+/g, '…')    // any other path on this Mac
+       .replace(/^execution error:\s*/i, '').replace(/^(?:Error:\s*)+/, '').replace(/\s*\(-?\d+\)\s*$/, '');
+  return m.slice(0, 300);
+}
+
+// Dates arrive as local date-times like 2027-01-15T09:30 (seconds, a time zone or just a date are fine too).
+// Anything else, or a date that doesn't exist on the calendar, is refused instead of being saved as 1904.
+const DT_RE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
+function checkDateTime(v, field) {
+  const s = String(v).trim();
+  const m = DT_RE.exec(s);
+  const bad = () => new Error(`${field} "${v}" is not a valid date. Use a local date-time like 2027-01-15T09:30, or a date like 2027-01-15.`);
+  if (!m) throw bad();
+  const [, y, mo, d, h = '0', mi = '0', se = '0'] = m;
+  const cal = new Date(Date.UTC(+y, +mo - 1, +d));
+  if (cal.getUTCFullYear() !== +y || cal.getUTCMonth() !== +mo - 1 || cal.getUTCDate() !== +d) throw bad();
+  if (+h > 23 || +mi > 59 || +se > 59) throw bad();
+  return s;
+}
+function checkDay(v) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v || '')) throw new Error('day must be YYYY-MM-DD');
+  checkDateTime(v, 'day');
+  return v;
+}
+// A checklist alert is HH:MM, 24-hour local time.
+const validAlert = (a) => { const m = /^(\d{2}):(\d{2})$/.exec(String(a || '')); return !!m && +m[1] < 24 && +m[2] < 60; };
+const blank = (s) => !String(s == null ? '' : s).trim();
 
 const call = (req) => FAKE ? Promise.resolve().then(() => fakeCall(req)) : realCall(req);
 const callMail = (req) => FAKE ? Promise.resolve().then(() => fakeCall(req)) : realCall(req, MAIL_JXA_FILE, 'Mail');
@@ -289,9 +324,13 @@ async function noteRun() {
 const syncChecklist = (a) => withLock(() => syncChecklistUnlocked(a));
 async function syncChecklistUnlocked(a) {
   const day = a.day;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day || '')) throw new Error('day must be YYYY-MM-DD');
-  const listName = await useList(a.list, true);
+  checkDay(day);
   const items = Array.isArray(a.items) ? a.items.map(x => ({ ...x })) : [];
+  // Each key must be unique: two items sharing one would make two reminders that only one of them tracks.
+  const seen = new Set(), dupes = new Set();
+  for (const it of items) if (it.key) { if (seen.has(it.key)) dupes.add(it.key); seen.add(it.key); }
+  if (dupes.size) throw new Error(`Each checklist item needs its own key; ${[...dupes].map(k => '"' + k + '"').join(', ')} ${dupes.size > 1 ? 'are' : 'is'} used more than once. Nothing was synced.`);
+  const listName = await useList(a.list, true);
   const last = a.last_synced || {};
   const create = a.create_missing !== false;
   const doImport = a.import_new !== false;
@@ -338,7 +377,7 @@ async function syncChecklistUnlocked(a) {
   for (const r of rems) { const l = linkOf(r); if (l && l.day === day && !byMark.has(l.key)) byMark.set(l.key, r); }
 
   for (const it of items) {
-    if (!it.key || !it.text) continue;
+    if (!it.key || blank(it.text)) continue;
     let r = byMark.get(it.key);
     if (!r && it.reminder_id) r = rems.find(x => x.id === it.reminder_id);
     if (!r && it.reminder_id) {
@@ -356,9 +395,13 @@ async function syncChecklistUnlocked(a) {
     if (!r) {
       if (!create) continue;
       let remindAt = null;
-      if (it.alert && /^\d{2}:\d{2}$/.test(it.alert)) {
-        const t = new Date(`${day}T${it.alert}:00`);
-        if (t > new Date()) remindAt = `${day}T${it.alert}:00`;
+      delete it.alert_status;
+      if (it.alert) {
+        // Say plainly when an alert can't be used, instead of showing it as if it were set.
+        if (!validAlert(it.alert)) it.alert_status = `not set: "${it.alert}" is not a valid HH:MM time`;
+        else if (new Date(`${day}T${it.alert}:00`) <= new Date()) it.alert_status = `not set: ${it.alert} had already passed`;
+        else remindAt = `${day}T${it.alert}:00`;
+        if (it.alert_status) actions.push(`alert for "${it.text}" ${it.alert_status}`);
       }
       const res = await call({ op: 'add', list: listName, title: it.text, notes: it.mail_link || undefined, remindAt, completed: !!it.done });
       links[res.id] = { day, key: it.key };
@@ -367,6 +410,17 @@ async function syncChecklistUnlocked(a) {
       continue;
     }
     used.add(r.id); it.reminder_id = r.id; links[r.id] = { day, key: it.key };
+    // Titles: whichever side was renamed since the last sync wins (a rename on the iPhone reaches the checklist).
+    if (norm(r.name) !== norm(it.text) && !blank(r.name)) {
+      const prevText = last[it.key] && typeof last[it.key].text === 'string' ? last[it.key].text : undefined;
+      if (prevText !== undefined && norm(it.text) !== norm(prevText)) {
+        await call({ op: 'update', id: r.id, title: it.text });
+        actions.push(`renamed "${r.name}" to "${it.text}" in Reminders`);
+      } else if (prevText !== undefined) {
+        actions.push(`renamed "${it.text}" to "${r.name}" on the checklist (renamed in Reminders)`);
+        it.text = r.name;
+      }
+    }
     const p = !!it.done, q = !!r.completed;
     if (p === q) continue;
     const prev = last[it.key] && typeof last[it.key].done === 'boolean' ? last[it.key].done : undefined;
@@ -395,7 +449,7 @@ async function syncChecklistUnlocked(a) {
   saveLinks(links);
   if (withMail) mailAfter(items, removedKeys, mailStore, mailInfo);
   const lastOut = {};
-  for (const it of items) if (it.key) lastOut[it.key] = { done: !!it.done };
+  for (const it of items) if (it.key) lastOut[it.key] = { done: !!it.done, text: String(it.text || '') };
   return { day, list: listName, items, last_synced: lastOut, synced_at: new Date().toISOString(),
     note: day !== today ? `${day} is not today (${today}) on this Mac.` : undefined,
     mail: mailInfo, stall: stall ? stall.text : undefined,
@@ -431,6 +485,17 @@ async function syncLocal() {
   });
   try { return await syncing; } finally { syncing = null; }
 }
+// Find a checklist item by its key or its text. If the words match one item's key and a different item's text
+// (an item called "c2", say), ask which one is meant rather than guessing.
+function findItem(s, ref) {
+  const byKey = s.items.find(i => i.key === ref);
+  const byText = s.items.filter(i => norm(i.text) === norm(ref));
+  const other = byText.find(i => i !== byKey);
+  if (byKey && other) throw new Error(`"${ref}" is the key of "${byKey.text}" and also the text of another item (key ${other.key}). Use the key to say which one.`);
+  const it = byKey || byText[0];
+  if (!it) throw new Error('No checklist item "' + ref + '" today');
+  return it;
+}
 function newKey(s) { s.seq = (s.seq || 0) + 1; return 'c' + s.seq; }
 async function editLocal(fn) {
   if (syncing) { try { await syncing; } catch (e) { /* the edit still goes ahead */ } }
@@ -438,7 +503,7 @@ async function editLocal(fn) {
   try { return await syncLocal(); }
   catch (e) { return { day: s.day, items: s.items, warning: 'Saved, but could not reach Reminders yet: ' + (e.message || e) }; }
 }
-const view = (r) => ({ day: r.day, list: DEFAULT_LIST, items: (r.items || []).map(i => ({ key: i.key, text: i.text, done: !!i.done, alert: i.alert, carried_from: i.carried_from, from_reminders: i.source === 'reminders' || undefined, from_mail: i.source === 'mail' || undefined })),
+const view = (r) => ({ day: r.day, list: DEFAULT_LIST, items: (r.items || []).map(i => ({ key: i.key, text: i.text, done: !!i.done, alert: i.alert, alert_status: i.alert_status, carried_from: i.carried_from, from_reminders: i.source === 'reminders' || undefined, from_mail: i.source === 'mail' || undefined })),
   mail: r.mail, stall: r.stall,
   actions: r.actions && r.actions.length ? r.actions : undefined, warning: r.warning, background_sync: SYNC_MINUTES > 0 ? `every ${SYNC_MINUTES} min` : 'off' });
 
@@ -498,7 +563,12 @@ const TOOLS = [
       remind_at: { type: 'string', description: 'Local date-time for the alert, e.g. 2027-01-15T09:30' },
       due_date: { type: 'string', description: 'Local due date-time, e.g. 2027-01-15T17:00' } } },
     annotations: { title: 'Add a reminder' },
-    run: async (a) => call({ op: 'add', list: await useList(a.list, true), title: a.title, notes: a.notes, remindAt: a.remind_at, dueDate: a.due_date }) },
+    run: async (a) => {
+      if (blank(a.title)) throw new Error('A reminder needs a title with some text in it.');
+      const remindAt = a.remind_at ? checkDateTime(a.remind_at, 'remind_at') : undefined;
+      const dueDate = a.due_date ? checkDateTime(a.due_date, 'due_date') : undefined;
+      return call({ op: 'add', list: await useList(a.list, true), title: String(a.title).trim(), notes: a.notes, remindAt, dueDate });
+    } },
   { name: 'set_reminder_completed', description: 'Tick or untick a reminder by its id.',
     inputSchema: { type: 'object', required: ['id', 'completed'], properties: { id: { type: 'string' }, completed: { type: 'boolean' } } },
     annotations: { title: 'Complete a reminder', idempotentHint: true },
@@ -508,8 +578,12 @@ const TOOLS = [
       remind_at: { type: ['string', 'null'], description: 'Local date-time, or null to remove the alert' },
       due_date: { type: ['string', 'null'], description: 'Local date-time, or null to remove the due date' } } },
     annotations: { title: 'Edit a reminder', idempotentHint: true },
-    run: async (a) => { const req = { op: 'update', id: a.id }; if ('title' in a) req.title = a.title; if ('notes' in a) req.notes = a.notes;
-      if ('remind_at' in a) req.remindAt = a.remind_at; if ('due_date' in a) req.dueDate = a.due_date; return call(req); } },
+    run: async (a) => { const req = { op: 'update', id: a.id };
+      if ('title' in a) { if (blank(a.title)) throw new Error('A reminder needs a title with some text in it.'); req.title = String(a.title).trim(); }
+      if ('notes' in a) req.notes = a.notes;
+      if ('remind_at' in a) req.remindAt = a.remind_at ? checkDateTime(a.remind_at, 'remind_at') : null;
+      if ('due_date' in a) req.dueDate = a.due_date ? checkDateTime(a.due_date, 'due_date') : null;
+      return call(req); } },
   { name: 'delete_reminder', description: 'Permanently delete a reminder by its id. Prefer set_reminder_completed unless the user asked to delete.',
     inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
     annotations: { title: 'Delete a reminder', destructiveHint: true },
@@ -521,24 +595,31 @@ const TOOLS = [
     inputSchema: { type: 'object', required: ['items'], properties: { items: { type: 'array', items: { anyOf: [ { type: 'string' },
       { type: 'object', required: ['text'], properties: { text: { type: 'string' }, alert: { type: 'string', description: 'Optional HH:MM 24-hour local alert time' } } } ] } } } },
     annotations: { title: 'Add to checklist' },
-    run: async (a) => view(await editLocal((s) => { for (const x of a.items || []) {
-      const it = typeof x === 'string' ? { text: x } : x; if (!it.text) continue;
-      if (s.items.some(i => norm(i.text) === norm(it.text) && !i.done)) continue;
-      s.items.push({ key: newKey(s), text: String(it.text), done: false, alert: it.alert }); } })) },
+    run: async (a) => {
+      const add = [];
+      for (const x of a.items || []) {
+        const it = typeof x === 'string' ? { text: x } : (x || {});
+        if (blank(it.text)) continue;                                     // empty or spaces only
+        if (it.alert && !validAlert(it.alert)) throw new Error(`Alert "${it.alert}" for "${String(it.text).trim()}" is not a valid time. Use HH:MM, 24-hour (for example 17:30). Nothing was added.`);
+        add.push({ text: String(it.text).trim(), alert: it.alert || undefined });
+      }
+      return view(await editLocal((s) => { for (const it of add) {
+        if (s.items.some(i => norm(i.text) === norm(it.text) && !i.done)) continue;
+        s.items.push({ key: newKey(s), text: it.text, done: false, alert: it.alert }); } }));
+    } },
   { name: 'checklist_set_done', description: 'Tick or untick a checklist item by its key or its text. The matching reminder updates too.',
     inputSchema: { type: 'object', required: ['item', 'done'], properties: { item: { type: 'string', description: 'The item key, or its text' }, done: { type: 'boolean' } } },
     annotations: { title: 'Tick a checklist item', idempotentHint: true },
     run: async (a) => view(await editLocal((s) => {
-      const it = s.items.find(i => i.key === a.item) || s.items.find(i => norm(i.text) === norm(a.item));
-      if (!it) throw new Error('No checklist item "' + a.item + '" today');
+      const it = findItem(s, a.item);
       it.done = !!a.done; })) },
   { name: 'checklist_remove', description: 'Take an item off today\'s checklist. Its reminder is left in Reminders unless delete_reminder is true.',
     inputSchema: { type: 'object', required: ['item'], properties: { item: { type: 'string', description: 'The item key, or its text' }, delete_reminder: { type: 'boolean' } } },
     annotations: { title: 'Remove a checklist item', destructiveHint: true },
     run: async (a) => {
       let gone;
-      const r = await editLocal((s) => { const i = s.items.findIndex(x => x.key === a.item || norm(x.text) === norm(a.item));
-        if (i < 0) throw new Error('No checklist item "' + a.item + '" today'); [gone] = s.items.splice(i, 1); delete s.last_synced[gone.key]; });
+      const r = await editLocal((s) => { const i = s.items.indexOf(findItem(s, a.item));
+        [gone] = s.items.splice(i, 1); delete s.last_synced[gone.key]; });
       // A kept reminder keeps its marker, so the sync knows not to import it back.
       if (a.delete_reminder && gone && gone.reminder_id) await call({ op: 'delete', id: gone.reminder_id });
       return view(r);
@@ -622,4 +703,4 @@ if (!process.env.REMINDERS_NO_STDIO) {
     setInterval(tick, Math.max(1, SYNC_MINUTES) * 60000).unref();
   }
 }
-module.exports = { syncChecklist, syncLocal, TOOLS, VERSION, _state: { loadState, rollDay, STATE_FILE, loadMail } };
+module.exports = { syncChecklist, syncLocal, TOOLS, VERSION, plainError, checkDateTime, _state: { loadState, rollDay, STATE_FILE, loadMail } };

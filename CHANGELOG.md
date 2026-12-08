@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.4.2
+Fixes from a thorough test run by Curt (cubdavid, issue #1). Thank you.
+- Invalid dates and times (like "banana" or 2026-02-30T25:00) are refused with a clear message instead of being saved as 1904-01-01. This covers add_reminder, update_reminder and the day passed to sync_checklist.
+- An alert that isn't a real time (like 25:99) is refused when you add the item. If an alert can't be used because its time has passed, the checklist says so instead of showing it as set.
+- Two checklist items with the same key are refused, so no reminder ends up untracked.
+- Items that are only spaces are skipped instead of becoming blank reminders.
+- Renaming a reminder in Reminders now carries over to the checklist, and renaming a checklist item carries over to Reminders. Whichever side changed since the last sync wins.
+- If an item's text matches another item's key (an item called "c2", say), Claude is asked to use the key instead of ticking the wrong item.
+- Errors from Reminders are in plain words ("No reminder with that id") and no longer show the extension's folder on your Mac.
+- New issues from testers get an automatic thank-you that asks for anything the report left out.
+
 ## 1.4.1
 - Mail from reminder and receipt services, system senders ("... Portal", "Notifications") and subjects like "appointment reminder" or "your receipt" no longer count as needing a reply.
 
